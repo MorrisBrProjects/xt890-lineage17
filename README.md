@@ -112,6 +112,34 @@ scripts/mkmfld.sh out/target/product/smi/kernel out/target/product/smi/ramdisk.i
 
 ---
 
+## Probleme und Lösungen (so kam das Gerät zum Laufen)
+
+Reihenfolge wie beim ersten Hochfahren – wer hängen bleibt, findet hier meist die Ursache.
+
+| Symptom | Ursache | Lösung |
+|---|---|---|
+| `system` per fastboot geflasht → Partition leer/kaputt | Bootloader löscht die Partition bei **jedem** Sparse-Teil neu | system nie per fastboot; über ein Recovery als USB-Laufwerk mit `dd` schreiben, mit `cmp` prüfen |
+| Handy fällt nach ca. 2,5 s zurück in **Fastboot** (Boot-Schleife) | Android 10 sucht die fstab im Boot-Ramdisk, findet keine, hängt `/system` nicht ein | eigenes First-Stage-Ramdisk mit fstab (`first_stage_mount`, `by-name/system`), System-as-root (im Device Tree) |
+| Grafik startet nicht, Treiber werden abgelehnt | PowerVR-SGX-Blobs von 2012 enthalten Text-Relocations | Linker-Patch (`bionic`) |
+| hwcomposer/Grafik bricht ab | `libwsbm` nutzt `req.fd`, das Kernel 3.0 nicht kennt | `libwsbm`-Patch |
+| `system_server` stürzt in Schleife ab (Neustart nach Bootanimation) | Power-HAL-Wrapper gibt statische Treiberstruktur mit `delete` frei | `hardware/interfaces`-Patch |
+| weitere `system_server`-Abstürze | JIT braucht RWX-Speicher bzw. `memfd_create` (fehlt in 3.0) | `art`-Patch |
+| Watchdog startet Gerät neu | Pfad `/sbin/watchdogd` existiert bei System-as-root nicht | Pfad `/system/bin` (Device Tree) |
+| Absturzberichte fehlen / hängen | `crash_dump` erwartet neueres SIGSTOP-Verhalten | `system/core`-Patch |
+| ADB „offline“ | Kernel 3.0 hat kein FunctionFS | adbd über `/dev/android_adb` (`system/core`-Patch) |
+| Bildschirm bleibt nach Standby schwarz | Early Suspend: „mem“ schaltet Display sofort ab | `system/hardware/interfaces`-Patch |
+| Schrift zerstückelt | SGX540 lädt R8-Texturen falsch | `external/skia`-Patch |
+| Hintergrundbild schwarz | GL-Hintergrund läuft nicht auf SGX540 | SystemUI-Patch (Canvas) |
+| WLAN verbunden, aber kein Internet | Kernel 3.0 kennt `FRA_UID_RANGE` nicht | `system/netd`-Patch |
+| Ausschalten mit USB-Kabel → startet neu | Kernel macht Kaltstart für Lademodus, Android 10 erkennt ihn nicht | Kernel-Schalter `force_shutdown_occured` beim Ausschalten (Device Tree); kein Lade-Symbol im Aus-Zustand |
+| ADB-Shell hängt am PC | libusb-Backend von adb | `ADB_LIBUSB=0 adb …` |
+| Gerät startet nach `adb push` nicht mehr | system-Partition fast voll: passt eine Datei nicht, ist sie danach **weg** (z. B. libhwui) | vorher freien Platz prüfen, nach dem Push Prüfsumme vergleichen |
+
+**Logs beim Starten:** Ein Recovery, das `cache` (mmcblk0p14) als USB-Laufwerk freigibt, plus `bootlog.sh`
+(schreibt dmesg/logcat/last_kmsg nach `/cache/bootlog`) helfen, wenn ADB noch nicht läuft.
+
+---
+
 ## Flashen (wichtig!)
 
 - **`system` NIE per `fastboot flash` schreiben** – der Bootloader löscht die Partition bei jedem Sparse-Teil.
