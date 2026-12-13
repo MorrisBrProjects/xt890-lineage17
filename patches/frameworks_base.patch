@@ -1,0 +1,285 @@
+diff --git a/cmds/bootanimation/BootAnimation.cpp b/cmds/bootanimation/BootAnimation.cpp
+index a3dbeeac..4bde63b4 100644
+--- a/cmds/bootanimation/BootAnimation.cpp
++++ b/cmds/bootanimation/BootAnimation.cpp
+@@ -653,6 +653,19 @@ void BootAnimation::drawText(const char* str, const Font& font, bool bold, int*
+ 
+ // We render 12 or 24 hour time.
+ void BootAnimation::drawClock(const Font& font, const int xPos, const int yPos) {
++    // ownandroid: statt der Uhrzeit den Startfortschritt in Prozent anzeigen
++    if (property_get_bool("ro.ownandroid.bootanim_percent", true)) {
++        static const nsecs_t kStart = systemTime();
++        // Ein Start dauert auf dem XT890 etwa 45 s; bis zum Ende hoechstens 99 %.
++        int pct = static_cast<int>(ns2ms(systemTime() - kStart) / 450);
++        if (pct > 99) pct = 99;
++        char buf[8];
++        snprintf(buf, sizeof(buf), "%d%%", pct);
++        int x = xPos;
++        int y = yPos;
++        drawText(buf, font, false, &x, &y);
++        return;
++    }
+     static constexpr char TIME_FORMAT_12[] = "%l:%M";
+     static constexpr char TIME_FORMAT_24[] = "%H:%M";
+     static constexpr int TIME_LENGTH = 6;
+@@ -1001,7 +1014,7 @@ bool BootAnimation::playAnimation(const Animation& animation)
+                 // which is equivalent to mHeight - (yc + frame.trimHeight)
+                 glDrawTexiOES(xc, mHeight - (yc + frame.trimHeight),
+                               0, frame.trimWidth, frame.trimHeight);
+-                if (mClockEnabled && mTimeIsAccurate && validClock(part)) {
++                if (mClockEnabled && (mTimeIsAccurate || property_get_bool("ro.ownandroid.bootanim_percent", true)) && validClock(part)) {
+                     drawClock(animation.clockFont, part.clockPosX, part.clockPosY);
+                 }
+                 handleViewport(frameDuration);
+diff --git a/data/etc/platform.xml b/data/etc/platform.xml
+index 65f784db..7868af5b 100644
+--- a/data/etc/platform.xml
++++ b/data/etc/platform.xml
+@@ -126,8 +126,15 @@
+          is negligible (one tag with the permission) compared to
+          the fragility as one can remove a built-in permission which
+          no longer needs to be mapped to gids and break grant propagation. -->
+-    <permission name="android.permission.READ_EXTERNAL_STORAGE" />
+-    <permission name="android.permission.WRITE_EXTERNAL_STORAGE" />
++    <!-- ownandroid: Kernel-3.0-sdcardfs kennt die Laufzeit-Ansichten von Android 10 nicht;
++         Speicherrechte deshalb wie frueher ueber die Gruppen sdcard_r / sdcard_rw -->
++    <permission name="android.permission.READ_EXTERNAL_STORAGE" >
++        <group gid="sdcard_r" />
++    </permission>
++    <permission name="android.permission.WRITE_EXTERNAL_STORAGE" >
++        <group gid="sdcard_r" />
++        <group gid="sdcard_rw" />
++    </permission>
+ 
+     <!-- ================================================================== -->
+     <!-- ================================================================== -->
+diff --git a/libs/hwui/HardwareBitmapUploader.cpp b/libs/hwui/HardwareBitmapUploader.cpp
+index 9bb6031b..dad00d38 100644
+--- a/libs/hwui/HardwareBitmapUploader.cpp
++++ b/libs/hwui/HardwareBitmapUploader.cpp
+@@ -384,6 +384,37 @@ sk_sp<Bitmap> HardwareBitmapUploader::allocateHardwareBitmap(const SkBitmap& sou
+     }
+ 
+     SkBitmap bitmap = makeHwCompatible(format, sourceBitmap);
++
++    // ownandroid/XT890: Der PowerVR-SGX540-Treiber (DDK 1.12) ignoriert beim glTexSubImage2D
++    // auf eine EGLImage-Textur den Stride des Gralloc-Puffers -> jede Zeile verrutscht
++    // (schraeg gestreifte Icons). Darum Pixel per CPU zeilenweise mit dem echten Stride kopieren.
++    if (usingGL) {
++        sp<GraphicBuffer> cpuBuffer = new GraphicBuffer(
++                static_cast<uint32_t>(bitmap.width()), static_cast<uint32_t>(bitmap.height()),
++                format.pixelFormat,
++                GraphicBuffer::USAGE_HW_TEXTURE | GraphicBuffer::USAGE_SW_WRITE_OFTEN |
++                        GraphicBuffer::USAGE_SW_READ_NEVER,
++                std::string("Bitmap::allocateHardwareBitmap(cpu) pid [") +
++                        std::to_string(getpid()) + "]");
++        if (cpuBuffer->initCheck() >= 0) {
++            void* dst = nullptr;
++            if (cpuBuffer->lock(GraphicBuffer::USAGE_SW_WRITE_OFTEN, &dst) == 0 && dst) {
++                const size_t bpp = bitmap.bytesPerPixel();
++                const size_t rowBytes = bitmap.width() * bpp;
++                const size_t dstStride = cpuBuffer->getStride() * bpp;
++                const uint8_t* src = static_cast<const uint8_t*>(bitmap.getPixels());
++                uint8_t* out = static_cast<uint8_t*>(dst);
++                for (int y = 0; y < bitmap.height(); y++) {
++                    memcpy(out + y * dstStride, src + y * bitmap.rowBytes(), rowBytes);
++                }
++                cpuBuffer->unlock();
++                return Bitmap::createFrom(cpuBuffer, bitmap.colorType(), bitmap.refColorSpace(),
++                                          bitmap.alphaType(), Bitmap::computePalette(bitmap));
++            }
++            ALOGW("ownandroid: CPU-Lock des Hardware-Bitmaps fehlgeschlagen, nutze GL-Upload");
++        }
++    }
++
+     sp<GraphicBuffer> buffer = new GraphicBuffer(
+             static_cast<uint32_t>(bitmap.width()), static_cast<uint32_t>(bitmap.height()),
+             format.pixelFormat,
+diff --git a/packages/SystemUI/src/com/android/systemui/ImageWallpaper.java b/packages/SystemUI/src/com/android/systemui/ImageWallpaper.java
+index fa3405fa..f448e244 100644
+--- a/packages/SystemUI/src/com/android/systemui/ImageWallpaper.java
++++ b/packages/SystemUI/src/com/android/systemui/ImageWallpaper.java
+@@ -63,7 +63,66 @@ public class ImageWallpaper extends WallpaperService {
+ 
+     @Override
+     public Engine onCreateEngine() {
+-        return new GLEngine(this);
++        // ownandroid: Die PowerVR-SGX540 rendert den GL-Hintergrund nicht; per Canvas zeichnen.
++        return new CanvasEngine();
++    }
++
++    /** ownandroid: einfacher Canvas-Hintergrund, Bild mittig zugeschnitten. */
++    class CanvasEngine extends Engine {
++        private android.graphics.Bitmap mBitmap;
++        private final android.graphics.Paint mPaint =
++                new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
++
++        @Override
++        public void onCreate(SurfaceHolder surfaceHolder) {
++            setFixedSizeAllowed(true);
++            setOffsetNotificationsEnabled(false);
++        }
++
++        @Override
++        public void onSurfaceRedrawNeeded(SurfaceHolder holder) {
++            draw(holder);
++        }
++
++        @Override
++        public void onSurfaceChanged(SurfaceHolder holder, int format, int width, int height) {
++            draw(holder);
++        }
++
++        @Override
++        public void onVisibilityChanged(boolean visible) {
++            if (visible) draw(getSurfaceHolder());
++        }
++
++        private void draw(SurfaceHolder holder) {
++            if (mBitmap == null) {
++                try {
++                    android.app.WallpaperManager wm =
++                            getSystemService(android.app.WallpaperManager.class);
++                    mBitmap = wm.getBitmap();
++                    wm.forgetLoadedWallpaper();
++                } catch (RuntimeException e) {
++                    Log.w(TAG, "Hintergrund nicht ladbar", e);
++                }
++            }
++            android.graphics.Canvas c = null;
++            try {
++                c = holder.lockCanvas();
++                if (c == null) return;
++                c.drawColor(0xFF000000);
++                if (mBitmap != null) {
++                    float sw = c.getWidth(), sh = c.getHeight();
++                    float bw = mBitmap.getWidth(), bh = mBitmap.getHeight();
++                    float scale = Math.max(sw / bw, sh / bh);
++                    float dx = (sw - bw * scale) / 2f, dy = (sh - bh * scale) / 2f;
++                    android.graphics.RectF dst =
++                            new android.graphics.RectF(dx, dy, dx + bw * scale, dy + bh * scale);
++                    c.drawBitmap(mBitmap, null, dst, mPaint);
++                }
++            } finally {
++                if (c != null) holder.unlockCanvasAndPost(c);
++            }
++        }
+     }
+ 
+     @Override
+diff --git a/packages/SystemUI/src/com/android/systemui/power/PowerUI.java b/packages/SystemUI/src/com/android/systemui/power/PowerUI.java
+index 75dc3972..5ccbf856 100644
+--- a/packages/SystemUI/src/com/android/systemui/power/PowerUI.java
++++ b/packages/SystemUI/src/com/android/systemui/power/PowerUI.java
+@@ -323,6 +323,10 @@ public class PowerUI extends SystemUI {
+         }
+ 
+         mWarnings.updateSnapshot(mCurrentBatteryStateSnapshot);
++        // ownandroid: beim allerersten Akku-Ereignis gibt es noch keinen Vorgaenger-Zustand
++        if (mLastBatteryStateSnapshot == null) {
++            mLastBatteryStateSnapshot = mCurrentBatteryStateSnapshot;
++        }
+         if (mCurrentBatteryStateSnapshot.isHybrid()) {
+             maybeShowHybridWarning(mCurrentBatteryStateSnapshot, mLastBatteryStateSnapshot);
+         } else {
+diff --git a/services/core/java/com/android/server/lights/LightsService.java b/services/core/java/com/android/server/lights/LightsService.java
+index 0a308846..2582d127 100644
+--- a/services/core/java/com/android/server/lights/LightsService.java
++++ b/services/core/java/com/android/server/lights/LightsService.java
+@@ -43,8 +43,9 @@ public class LightsService extends SystemService {
+         private LightImpl(Context context, int id) {
+             mId = id;
+             mDisplayToken = SurfaceControl.getInternalDisplayToken();
+-            final boolean brightnessSupport = SurfaceControl.getDisplayBrightnessSupport(
+-                    mDisplayToken);
++            // ownandroid: Der HWC des XT890 meldet Helligkeitsunterstuetzung, setzt sie aber nie
++            // um. Helligkeit deshalb immer ueber den Lights-HAL (sysfs psb-bl).
++            final boolean brightnessSupport = false;
+             if (DEBUG) {
+                 Slog.d(TAG, "Display brightness support: " + brightnessSupport);
+             }
+@@ -92,10 +93,25 @@ public class LightsService extends SystemService {
+                     int color = brightness & 0x000000ff;
+                     color = 0xff000000 | (color << 16) | (color << 8) | color;
+                     setLightLocked(color, LIGHT_FLASH_NONE, 0, 0, brightnessMode);
++                    if (mId == LightsManager.LIGHT_ID_BACKLIGHT) {
++                        ownWriteBacklight(brightness & 0xff);
++                    }
+                 }
+             }
+         }
+ 
++        // ownandroid: Helligkeit direkt in den Kernel schreiben (psb-bl, 0..100). Der Weg ueber
++        // den Lights-HAL faellt beim XT890 still aus, wenn der HAL beim Start noch fehlt.
++        private void ownWriteBacklight(int b) {
++            int v = b <= 0 ? 0 : Math.max(1, b * 100 / 255);
++            try (java.io.FileWriter w = new java.io.FileWriter(
++                    "/sys/class/backlight/psb-bl/brightness")) {
++                w.write(Integer.toString(v));
++            } catch (java.io.IOException e) {
++                Slog.w(TAG, "Backlight nicht schreibbar: " + e.getMessage());
++            }
++        }
++
+         @Override
+         public void setColor(int color) {
+             synchronized (this) {
+diff --git a/services/core/java/com/android/server/webkit/SystemImpl.java b/services/core/java/com/android/server/webkit/SystemImpl.java
+index a4939c1d..c2ac27a2 100644
+--- a/services/core/java/com/android/server/webkit/SystemImpl.java
++++ b/services/core/java/com/android/server/webkit/SystemImpl.java
+@@ -232,7 +232,7 @@ public class SystemImpl implements SystemInterface {
+ 
+     @Override
+     public boolean systemIsDebuggable() {
+-        return Build.IS_DEBUGGABLE && Build.IS_ENG;
++        return Build.IS_DEBUGGABLE; // ownandroid: WebView liegt wegen Platz in /data
+     }
+ 
+     @Override
+diff --git a/services/core/jni/com_android_server_power_PowerManagerService.cpp b/services/core/jni/com_android_server_power_PowerManagerService.cpp
+index 523f8021..280a6d20 100644
+--- a/services/core/jni/com_android_server_power_PowerManagerService.cpp
++++ b/services/core/jni/com_android_server_power_PowerManagerService.cpp
+@@ -30,6 +30,8 @@
+ #include <limits.h>
+ 
+ #include <android-base/chrono_utils.h>
++#include <fcntl.h>
++#include <unistd.h>
+ #include <android_runtime/AndroidRuntime.h>
+ #include <android_runtime/Log.h>
+ #include <binder/IServiceManager.h>
+@@ -318,12 +320,32 @@ static void nativeSetAutoSuspend(JNIEnv* /* env */, jclass /* clazz */, jboolean
+     if (enable) {
+         android::base::Timer t;
+         enableAutoSuspend();
++        // ownandroid/XT890: Early-Suspend-Kernel - Bildschirm aus => "mem" (Kernel schlaeft,
++        // sobald keine Wakelocks mehr gehalten werden).
++        if (access("/sys/power/wait_for_fb_wake", F_OK) == 0) {
++            int fd = TEMP_FAILURE_RETRY(open("/sys/power/state", O_WRONLY | O_CLOEXEC));
++            if (fd >= 0) {
++                TEMP_FAILURE_RETRY(write(fd, "mem", 3));
++                close(fd);
++            }
++        }
+         if (t.duration() > 100ms) {
+             ALOGD("Excessive delay in autosuspend_enable() while turning screen off");
+         }
+     } else {
+         android::base::Timer t;
+         disableAutoSuspend();
++        // ownandroid/XT890: Kernel 3.0 mit Early Suspend - "mem" schaltet das Display ab,
++        // erst "on" weckt es wieder (das hat Android <= 4.x selbst geschrieben).
++        {
++            int fd = TEMP_FAILURE_RETRY(open("/sys/power/state", O_WRONLY | O_CLOEXEC));
++            if (fd >= 0) {
++                if (TEMP_FAILURE_RETRY(write(fd, "on", 2)) != 2) {
++                    ALOGW("ownandroid: konnte 'on' nicht nach /sys/power/state schreiben");
++                }
++                close(fd);
++            }
++        }
+         if (t.duration() > 100ms) {
+             ALOGD("Excessive delay in autosuspend_disable() while turning screen on");
+         }

@@ -1,0 +1,20 @@
+diff --git a/server/RouteController.cpp b/server/RouteController.cpp
+index 2bbc0d6..8562e14 100644
+--- a/server/RouteController.cpp
++++ b/server/RouteController.cpp
+@@ -262,6 +262,15 @@ WARN_UNUSED_RESULT int modifyIpRule(uint16_t action, uint32_t priority, uint8_t
+     }
+ 
+     bool isUidRule = (uidStart != INVALID_UID);
++    // ownandroid: Kernel 3.0 kennt FRA_UID_RANGE nicht (EINVAL). Root-Regeln ohne UID anlegen,
++    // andere UID-Bereiche (VPN) auslassen, damit das Netzwerk ueberhaupt entsteht.
++    if (isUidRule) {
++        if (uidStart == UID_ROOT && uidEnd == UID_ROOT) {
++            isUidRule = false;
++        } else {
++            return 0;
++        }
++    }
+ 
+     // Assemble a rule request and put it in an array of iovec structures.
+     fib_rule_hdr rule = {

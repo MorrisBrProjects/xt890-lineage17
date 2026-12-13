@@ -1,0 +1,14 @@
+diff --git a/power/1.0/default/Power.cpp b/power/1.0/default/Power.cpp
+index 51f87f5..13a6827 100644
+--- a/power/1.0/default/Power.cpp
++++ b/power/1.0/default/Power.cpp
+@@ -35,7 +35,8 @@ Power::Power(power_module_t *module) : mModule(module) {
+ }
+ 
+ Power::~Power() {
+-    delete(mModule);
++    // ownandroid: mModule zeigt auf HAL_MODULE_INFO_SYM (statisch) - nicht freigeben
++    mModule = nullptr;
+ }
+ 
+ // Methods from ::android::hardware::power::V1_0::IPower follow.

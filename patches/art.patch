@@ -1,0 +1,68 @@
+diff --git a/libartbase/base/safe_copy.cc b/libartbase/base/safe_copy.cc
+index ad75aa7..ec49138 100644
+--- a/libartbase/base/safe_copy.cc
++++ b/libartbase/base/safe_copy.cc
+@@ -20,6 +20,8 @@
+ #include <sys/uio.h>
+ #include <sys/user.h>
+ #endif
++#include <errno.h>
++#include <fcntl.h>
+ #include <unistd.h>
+ 
+ #include <algorithm>
+@@ -70,6 +72,38 @@ ssize_t SafeCopy(void *dst, const void *src, size_t len) {
+   }
+ 
+   ssize_t rc = process_vm_readv(getpid(), &dst_iov, 1, src_iovs, iovecs_used, 0);
++  if (rc == -1 && errno == ENOSYS) {
++    // ownandroid/XT890: Kernel 3.0 hat kein process_vm_readv (erst ab 3.2). Ohne diesen
++    // Ersatz meldet SafeCopy "nichts lesbar" und ART kann keine NullPointerException aus
++    // kompiliertem Code erzeugen (App stuerzt mit SIGSEGV ab). Ersatz: ueber eine Pipe lesen -
++    // write() liefert EFAULT statt abzustuerzen, wenn die Quelle nicht lesbar ist.
++    int saved_errno = errno;
++    int fds[2];
++    if (pipe2(fds, O_CLOEXEC) != 0) {
++      errno = saved_errno;
++      return 0;
++    }
++    ssize_t total = 0;
++    char* out = static_cast<char*>(dst);
++    for (size_t i = 0; i < iovecs_used; ++i) {
++      ssize_t w = TEMP_FAILURE_RETRY(write(fds[1], src_iovs[i].iov_base, src_iovs[i].iov_len));
++      if (w <= 0) {
++        break;
++      }
++      ssize_t r = TEMP_FAILURE_RETRY(read(fds[0], out + total, w));
++      if (r != w) {
++        break;
++      }
++      total += r;
++      if (static_cast<size_t>(w) != src_iovs[i].iov_len) {
++        break;
++      }
++    }
++    close(fds[0]);
++    close(fds[1]);
++    errno = saved_errno;
++    return total;
++  }
+   if (rc == -1) {
+     return 0;
+   }
+diff --git a/runtime/jit/jit_code_cache.cc b/runtime/jit/jit_code_cache.cc
+index a6aefc4..ea5a4c1 100644
+--- a/runtime/jit/jit_code_cache.cc
++++ b/runtime/jit/jit_code_cache.cc
+@@ -2258,7 +2258,10 @@ void JitCodeCache::PostForkChildAction(bool is_system_server, bool is_zygote) {
+   InitializeState(initial_capacity, max_capacity);
+ 
+   std::string error_msg;
+-  if (!InitializeMappings(/* rwx_memory_allowed= */ !is_system_server, is_zygote, &error_msg)) {
++  // ownandroid/XT890: Kernel 3.0 hat kein memfd_create -> auch system_server braucht den
++  // Single-View-Fallback (RWX-Umschaltung), sonst schreibt der JIT in RX-Seiten (SIGSEGV).
++  (void)is_system_server;
++  if (!InitializeMappings(/* rwx_memory_allowed= */ true, is_zygote, &error_msg)) {
+     LOG(WARNING) << "Could not reset JIT state after zygote fork: " << error_msg;
+     return;
+   }

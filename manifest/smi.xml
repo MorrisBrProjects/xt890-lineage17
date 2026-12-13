@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+  <remote name="hazou" fetch="https://github.com/HazouPH/" />
+  <remote name="fork" fetch="https://github.com/MorrisBrProjects/" />
+  <project name="android_kernel_motorola_smi" path="kernel/motorola/smi" remote="fork" revision="5590f20ea781e29246728b0d3d0ae020b2d7e63c" />
+  <project name="android_device_motorola_smi" path="device/motorola/smi" remote="fork" revision="lineage-17.1-xt890" />
+  <project name="android_vendor_motorola_smi" path="vendor/motorola/smi" remote="hazou" revision="lineage-16.0" clone-depth="1" />
+  <project name="android_vendor_intel_houdini" path="vendor/intel/houdini" remote="hazou" revision="master" clone-depth="1" />
+  <project name="smi_patches" path="device/motorola/smi-patches" remote="hazou" revision="lineage-16.0" clone-depth="1" />
+  <project name="LineageOS/android_hardware_ti_wpan" path="hardware/ti/wpan" remote="github" revision="lineage-16.0" clone-depth="1" />
+</manifest>

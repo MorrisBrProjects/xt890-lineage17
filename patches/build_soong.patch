@@ -1,0 +1,18 @@
+diff --git a/cc/config/x86_device.go b/cc/config/x86_device.go
+index 500014e..1d309e7 100644
+--- a/cc/config/x86_device.go
++++ b/cc/config/x86_device.go
+@@ -48,7 +48,12 @@ var (
+ 			"-march=prescott",
+ 		},
+ 		"atom": []string{
+-			"-march=atom",
++			// ownandroid/XT890: clang 9 bricht mit -march=atom ab ("ran out of registers").
++			// Gleicher Befehlssatz wie Bonnell/Saltwell (SSE3+SSSE3+MOVBE), ohne Atom-Scheduling.
++			"-march=prescott",
++			"-mtune=generic",
++			"-mssse3",
++			"-mmovbe",
+ 			"-mfpmath=sse",
+ 		},
+ 		"broadwell": []string{

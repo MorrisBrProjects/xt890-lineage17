@@ -1,0 +1,95 @@
+diff --git a/bluedroid_wilink/libbt-vendor-ti.c b/bluedroid_wilink/libbt-vendor-ti.c
+index 4a9fdad..5690b67 100644
+--- a/bluedroid_wilink/libbt-vendor-ti.c
++++ b/bluedroid_wilink/libbt-vendor-ti.c
+@@ -50,10 +50,12 @@ void hw_config_cback(HC_BT_HDR *p_evt_buf);
+  * *******************************************************************************/
+ void hw_config_cback(HC_BT_HDR *p_evt_buf)
+ {
++    (void)p_evt_buf;
+     ALOGI("hw_config_cback");
+ }
+ 
+ int ti_init(const bt_vendor_callbacks_t* p_cb, unsigned char *local_bdaddr) {
++    (void)local_bdaddr;
+     ALOGI("vendor Init");
+ 
+     if (p_cb == NULL)
+@@ -90,7 +92,7 @@ int ti_hcitty_close() {
+     return close(hci_tty_fd);
+ }
+ 
+-int ti_op(bt_vendor_opcode_t opcode, void **param) {
++int ti_op(bt_vendor_opcode_t opcode, void *param) {
+     int ret = 0;
+ 
+     switch(opcode)
+@@ -107,7 +109,7 @@ int ti_op(bt_vendor_opcode_t opcode, void **param) {
+         case BT_VND_OP_LPM_WAKE_SET_STATE:
+             break;
+         case BT_VND_OP_USERIAL_OPEN:
+-            ret = ti_hcitty_open(param);
++            ret = ti_hcitty_open((int *) param);
+             break;
+         case BT_VND_OP_USERIAL_CLOSE:
+             ret = ti_hcitty_close();
+diff --git a/ti_st/uim-sysfs/Android.mk b/ti_st/uim-sysfs/Android.mk
+index c57dd11..75b38dd 100644
+--- a/ti_st/uim-sysfs/Android.mk
++++ b/ti_st/uim-sysfs/Android.mk
+@@ -1,4 +1,5 @@
+-ifeq ($(TARGET_ARCH),arm)
++# ownandroid: auch fuer x86 (XT890)
++ifneq (,$(filter arm x86,$(TARGET_ARCH)))
+ 
+ LOCAL_PATH:= $(call my-dir)
+ include $(CLEAR_VARS)
+@@ -11,10 +12,10 @@ LOCAL_C_INCLUDES:= uim.h
+ 
+ LOCAL_SRC_FILES:= \
+ 	uim.c
+-LOCAL_CFLAGS:= -g -c -W -Wall -O2 -D_POSIX_SOURCE
++LOCAL_CFLAGS:= -W -Wall -O2 -D_POSIX_SOURCE -Wno-unused-parameter
+ LOCAL_SHARED_LIBRARIES:= libnetutils libcutils liblog
+ LOCAL_MODULE:=uim-sysfs
+-LOCAL_MODULE_TAGS:= eng
++LOCAL_MODULE_TAGS:= optional
+ include $(BUILD_EXECUTABLE)
+ 
+ endif
+diff --git a/tools/FM/FmRxApp/Android.mk b/tools/FM/FmRxApp/Android.mk
+index 89e2c13..9c9d965 100644
+--- a/tools/FM/FmRxApp/Android.mk
++++ b/tools/FM/FmRxApp/Android.mk
+@@ -27,6 +27,7 @@ LOCAL_PACKAGE_NAME := FmRxApp
+ LOCAL_CERTIFICATE := shared
+ LOCAL_JAVA_LIBRARIES := fmradioif
+ 
++LOCAL_PRIVATE_PLATFORM_APIS := true
+ include $(BUILD_PACKAGE)
+ # Use the folloing include to make our test apk.
+ include $(call all-makefiles-under,$(LOCAL_PATH))
+diff --git a/tools/FM/FmTxApp/Android.mk b/tools/FM/FmTxApp/Android.mk
+index 3098c3c..0aaa5a9 100644
+--- a/tools/FM/FmTxApp/Android.mk
++++ b/tools/FM/FmTxApp/Android.mk
+@@ -26,6 +26,7 @@ LOCAL_PACKAGE_NAME := FmTxApp
+ LOCAL_CERTIFICATE := shared
+ LOCAL_JAVA_LIBRARIES := fmradioif
+ 
++LOCAL_PRIVATE_PLATFORM_APIS := true
+ include $(BUILD_PACKAGE)
+ # Use the folloing include to make our test apk.
+ include $(call all-makefiles-under,$(LOCAL_PATH))
+diff --git a/tools/FM/service/Android.mk b/tools/FM/service/Android.mk
+index 2525470..f396366 100644
+--- a/tools/FM/service/Android.mk
++++ b/tools/FM/service/Android.mk
+@@ -5,6 +5,7 @@ LOCAL_PACKAGE_NAME := FmService
+ LOCAL_SRC_FILES := $(call all-java-files-under, src)
+ LOCAL_JAVA_LIBRARIES := fmradioif
+ LOCAL_CERTIFICATE := platform
++LOCAL_PRIVATE_PLATFORM_APIS := true
+ include $(BUILD_PACKAGE)
+ include $(call all-makefiles-under,$(LOCAL_PATH))
+ 

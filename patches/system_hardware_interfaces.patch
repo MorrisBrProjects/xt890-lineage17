@@ -1,0 +1,27 @@
+diff --git a/suspend/1.0/default/SystemSuspend.cpp b/suspend/1.0/default/SystemSuspend.cpp
+index 8eb91e5..79a5025 100644
+--- a/suspend/1.0/default/SystemSuspend.cpp
++++ b/suspend/1.0/default/SystemSuspend.cpp
+@@ -27,6 +27,7 @@
+ #include <sys/types.h>
+ 
+ #include <fcntl.h>
++#include <unistd.h>
+ #include <ctime>
+ #include <string>
+ #include <thread>
+@@ -232,6 +233,14 @@ void SystemSuspend::deleteWakeLockStatsEntry(WakeLockIdType id) {
+ }
+ 
+ void SystemSuspend::initAutosuspend() {
++    // ownandroid/XT890: Kernel mit Early Suspend (3.0) - "mem" schaltet sofort das Display ab.
++    // Dort schreibt der PowerManager "mem"/"on" beim Bildschirm aus/an (wie Android <= 4.x),
++    // und der Kernel schlaeft selbststaendig ein, sobald kein Wakelock (/sys/power/wake_lock)
++    // mehr gehalten wird. Die Schleife hier darf dann nicht laufen.
++    if (!mUseSuspendCounter && access("/sys/power/wait_for_fb_wake", F_OK) == 0) {
++        LOG(INFO) << "Early-Suspend-Kernel erkannt: autosuspend-Schleife deaktiviert";
++        return;
++    }
+     std::thread autosuspendThread([this] {
+         while (true) {
+             std::this_thread::sleep_for(mSleepTime);
