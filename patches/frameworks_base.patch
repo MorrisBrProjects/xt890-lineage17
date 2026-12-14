@@ -9,7 +9,7 @@ index a3dbeeac..4bde63b4 100644
 +    // ownandroid: show boot progress in percent instead of the clock
 +    if (property_get_bool("ro.ownandroid.bootanim_percent", true)) {
 +        static const nsecs_t kStart = systemTime();
-+        // Ein Start dauert auf dem XT890 etwa 45 s; bis zum Ende hoechstens 99 %.
++        // A boot takes about 45 s on the XT890; show at most 99 % until done.
 +        int pct = static_cast<int>(ns2ms(systemTime() - kStart) / 450);
 +        if (pct > 99) pct = 99;
 +        char buf[8];
@@ -63,7 +63,7 @@ index 9bb6031b..dad00d38 100644
      SkBitmap bitmap = makeHwCompatible(format, sourceBitmap);
 +
 +    // ownandroid/XT890: the PowerVR SGX540 driver (DDK 1.12) ignores in glTexSubImage2D
-+    // auf eine EGLImage-Textur den Stride des Gralloc-Puffers -> jede Zeile verrutscht
++    // on an EGLImage texture the stride of the gralloc buffer -> every row is shifted
 +    // (diagonally striped icons). So copy pixels row by row on the CPU using the real stride.
 +    if (usingGL) {
 +        sp<GraphicBuffer> cpuBuffer = new GraphicBuffer(

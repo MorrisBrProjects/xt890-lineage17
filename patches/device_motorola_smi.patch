@@ -194,7 +194,7 @@ index 40f3efc..7150de3 100644
  # Doze
 -PRODUCT_PACKAGES += \
 -   LineageActions
-+# Android 10: LineageActions vorerst aus (Support-Lib-Konflikt, spaeter auf AndroidX umstellen)
++# Android 10: LineageActions disabled for now (support lib conflict, port to AndroidX later)
 +# PRODUCT_PACKAGES += LineageActions
  
  # Radio
@@ -815,7 +815,7 @@ index fbf7ee0..172a082 100644
      }
  }
  
-+// Android 10: rild ruft initWithMmapSize() vor RIL_register auf (aus AOSP-10 libril uebernommen)
++// Android 10: rild calls initWithMmapSize() before RIL_register (taken from AOSP 10 libril)
 +#define HW_BINDER_MMAP_SIZE 524288
 +extern "C" void
 +initWithMmapSize() {
