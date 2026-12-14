@@ -42,7 +42,6 @@ built inside the LineageOS tree.
 | `frameworks/base` lights/power | brightness HAL fails silently; screen stays off after suspend | write directly to `/sys/class/backlight/psb-bl`; early-suspend path |
 | `frameworks/base` platform.xml | kernel 3.0 sdcardfs has no runtime views | WRITE_EXTERNAL_STORAGE → group `sdcard_rw` |
 | `frameworks/base` WebView | signature check | relaxed on userdebug builds |
-| `frameworks/base` bootanimation | – | boot progress in percent (disable with `ro.ownandroid.bootanim_percent=false`) |
 | `system/core` adb | kernel 3.0 has no FunctionFS | `/dev/android_adb` (f_adb) |
 | `system/core` crash_dump | different SIGSTOP behaviour on 3.0 | adjusted |
 | `system/hardware/interfaces` suspend | early suspend: "mem" turns the display off immediately | no suspend loop, PowerManager writes mem/on |
