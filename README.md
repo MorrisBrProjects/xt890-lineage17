@@ -24,8 +24,8 @@ stock-era 3.0 kernel. No proprietary files are included – you extract them fro
 **Nicht enthalten (proprietär, bitte selbst aus der Original-Firmware holen):**
 PowerVR-/Intel-Grafiktreiber, Kamera-Bibliotheken, TI-WLAN/BT/FM-Firmware, `bootstub`, Google-Apps.
 
-Kernel: unveränderter HazouPH-Kernel 3.0.101, gesichert als Fork:
-<https://github.com/MorrisBrProjects/android_kernel_motorola_smi> (Commit `5590f20e`, defconfig `i386_mfld_hazou_defconfig`).
+Kernel: unveränderter HazouPH-Kernel 3.0.101 – <https://github.com/HazouPH/android_kernel_motorola_smi>
+(Commit `5590f20e`, defconfig `i386_mfld_hazou_defconfig`); wird über das Manifest geholt und im LineageOS-Baum mitgebaut.
 
 ---
 
