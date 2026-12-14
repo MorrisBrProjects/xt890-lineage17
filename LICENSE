@@ -1,0 +1,11 @@
+Lizenzübersicht / License overview
+
+- patches/*.patch: Änderungen an AOSP-/LineageOS-Projekten. Sie stehen unter der Lizenz der jeweils
+  geänderten Datei (überwiegend Apache License 2.0; hardware/intel/common/libwsbm: MIT/X11-artig).
+  Eigene, neue Dateien im Device-Tree-Patch: Apache License 2.0.
+- scripts/, patches-anwenden.sh: MIT (siehe LICENSE-scripts).
+- README.md und Dokumentation: CC BY 4.0.
+- Dieses Repository enthält KEINE proprietären Dateien (Blobs, Firmware, Google-Apps).
+  Diese muss jeder selbst aus der Original-Firmware bzw. dem eigenen Gerät holen.
+
+Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0

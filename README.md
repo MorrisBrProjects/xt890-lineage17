@@ -18,7 +18,8 @@ stock-era 3.0 kernel. No proprietary files are included – you extract them fro
 | `patches/` | Änderungen an LineageOS-17.1-Projekten (je Projekt eine `.patch`-Datei) | wie das jeweilige Projekt (meist Apache 2.0) |
 | `patches-anwenden.sh` | wendet alle Patches mit einem Befehl an (mehrfach ausführbar) | MIT |
 | `scripts/` | Bauumgebung (Container) und Boot-Image-Werkzeug für das Intel-Format | MIT (siehe unten) |
-| `manifest/smi.xml` | lokales Manifest: holt Kernel-Fork, **fertigen Device Tree** (Branch `lineage-17.1-xt890`) und vendor | – |
+| `patches/device_motorola_smi.patch` | unsere Änderungen am Device Tree von HazouPH (nur Text, keine Blobs) | Apache 2.0 (unsere Änderungen) |
+| `manifest/smi.xml` | lokales Manifest: Kernel-Fork, HazouPHs Device Tree (fester Stand) und vendor | – |
 
 **Nicht enthalten (proprietär, bitte selbst aus der Original-Firmware holen):**
 PowerVR-/Intel-Grafiktreiber, Kamera-Bibliotheken, TI-WLAN/BT/FM-Firmware, `bootstub`, Google-Apps.
@@ -49,7 +50,7 @@ Kernel: unveränderter HazouPH-Kernel 3.0.101, gesichert als Fork:
 | `hardware/interfaces` power | statisches HAL-Modul wurde freigegeben → Absturz | nicht freigeben |
 | `hardware/intel/common/libwsbm` | `req.fd` unbekannt in 3.0 | ignorieren |
 | `hardware/ti/wpan` | nur ARM | auch für x86 bauen |
-| `device/motorola/smi` | Android 10 / System-as-root, fstab, First-Stage-Mount, WLAN ohne Hersteller-HAL, Kamera, init | fertiger Branch `lineage-17.1-xt890` im Fork |
+| `device/motorola/smi` | Android 10 / System-as-root, fstab, First-Stage-Mount, WLAN ohne Hersteller-HAL, Kamera, init | `device_motorola_smi.patch` |
 
 ---
 
@@ -81,8 +82,8 @@ Stand, gegen den die Patches erstellt wurden: `c7b3d4b65b79e2e0d6a891547ad138e1f
 cd ~/android/los17
 bash <dieses-repo>/patches-anwenden.sh
 ```
-Der Device Tree braucht keinen Patch: das Manifest holt ihn schon fertig aus
-<https://github.com/MorrisBrProjects/android_device_motorola_smi/tree/lineage-17.1-xt890>.
+Das Skript wendet auch unseren Device-Tree-Patch auf HazouPHs Original-Tree
+(<https://github.com/HazouPH/android_device_motorola_smi>, Stand `d90b1cb`) an.
 
 ### 4. Proprietäre Dateien selbst holen
 Aus der Original-Firmware **9.8.2I-50** (bzw. vom eigenen Gerät per `adb pull`):

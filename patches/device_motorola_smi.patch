@@ -1,0 +1,1293 @@
+From 4a216840dd155666db52e5620691b3ee7f8d394d Mon Sep 17 00:00:00 2001
+From: ownandroid <ownandroid@localhost>
+Date: Mon, 14 Dec 2026 00:50:53 +0100
+Subject: [PATCH] XT890: LineageOS 17.1 boot fixes (ownandroid)
+
+---
+ AndroidProducts.mk                          |   4 +
+ BoardConfig.mk                              |  24 +++-
+ OptAtom.mk                                  |  46 +------
+ config.fs                                   |  26 ++++
+ device.mk                                   |  76 ++++++++++--
+ include/hardware/gralloc.h                  | 127 +++++++++++---------
+ include/private/android_filesystem_config.h |  24 ++--
+ include/tinyalsa/asoundlib.h                |  27 ++++-
+ lineage_smi.mk                              |   8 +-
+ manifest.xml                                |  13 +-
+ modules/camerawrapper/Android.mk            |   7 +-
+ modules/camerawrapper/CameraWrapper.cpp     |  18 ++-
+ modules/libshims/Android.mk                 |   4 +-
+ modules/libshims/houdini.c                  |   4 +-
+ modules/ril/libril/ril.cpp                  |   8 ++
+ packages/Android.mk                         |   1 +
+ prebuilt/etc/audio_policy_configuration.xml |  77 ++++++++++++
+ prebuilt/wifi/Android.mk                    |  16 +++
+ rootdir/etc/bootlog.sh                      |  11 ++
+ rootdir/etc/fstab.sc1                       |   2 +-
+ rootdir/etc/init.common.rc                  |  13 ++
+ rootdir/etc/init.debug.rc                   |   2 +-
+ rootdir/etc/init.ownandroid.rc              |  10 ++
+ rootdir/etc/init.recovery.sc1.rc            |  12 +-
+ rootdir/etc/init.sc1.rc                     |  48 +++++---
+ rootdir/etc/init.watchdog.rc                |   2 +-
+ rootdir/etc/init.wifi.rc                    |   1 +
+ rootdir/etc/init.wifi.vendor.rc             |   8 +-
+ rootdir/etc/logdump.sh                      |  26 ++++
+ rootdir/etc/ownandroid-setup.sh             |  20 +++
+ rootdir/etc/ueventd.sc1.rc                  |   1 +
+ vendorsetup.sh                              |   2 -
+ 32 files changed, 495 insertions(+), 173 deletions(-)
+ create mode 100644 config.fs
+ create mode 100644 packages/Android.mk
+ create mode 100644 prebuilt/etc/audio_policy_configuration.xml
+ create mode 100644 prebuilt/wifi/Android.mk
+ create mode 100644 rootdir/etc/bootlog.sh
+ create mode 100644 rootdir/etc/init.ownandroid.rc
+ create mode 100644 rootdir/etc/logdump.sh
+ create mode 100644 rootdir/etc/ownandroid-setup.sh
+ delete mode 100644 vendorsetup.sh
+
+diff --git a/AndroidProducts.mk b/AndroidProducts.mk
+index 33120c9..773ef17 100644
+--- a/AndroidProducts.mk
++++ b/AndroidProducts.mk
+@@ -15,3 +15,7 @@
+ #
+ 
+ PRODUCT_MAKEFILES := $(LOCAL_DIR)/lineage_smi.mk
++
++COMMON_LUNCH_CHOICES := \
++    lineage_smi-userdebug \
++    lineage_smi-eng
+diff --git a/BoardConfig.mk b/BoardConfig.mk
+index 1af6073..57f7cdb 100644
+--- a/BoardConfig.mk
++++ b/BoardConfig.mk
+@@ -89,10 +89,11 @@ TARGET_RUNNING_WITHOUT_SYNC_FRAMEWORK := true
+ 
+ ENABLE_IMG_GRAPHICS := true
+ BUILD_WITH_FULL_STAGEFRIGHT := true
+-INTEL_VA := true
+-BOARD_USES_WRS_OMXIL_CORE := true
+-BOARD_USES_MRST_OMX := true
+-USE_INTEL_SECURE_AVC := true
++INTEL_VA := false
++BOARD_USES_WRS_OMXIL_CORE := false
++BOARD_USES_MRST_OMX := false
++# Android 10: Quelle fehlt in libmix (sc1)
++USE_INTEL_SECURE_AVC := false
+ BOARD_GLOBAL_CFLAGS += -DASUS_ZENFONE2_LP_BLOBS
+ TARGET_ADDITIONAL_GRALLOC_10_USAGE_BITS := 0x200000U
+ 
+@@ -149,3 +150,18 @@ endif
+ # SELinux
+ BOARD_SEPOLICY_DIRS += \
+     device/motorola/smi/sepolicy
++
++# --- Android 10 (LineageOS 17.1) ---
++TARGET_FLATTEN_APEX := true
++BOARD_BUILD_SYSTEM_ROOT_IMAGE := true
++PRODUCT_FULL_TREBLE_OVERRIDE := false
++BUILD_BROKEN_DUP_RULES := true
++BUILD_BROKEN_PHONY_TARGETS := true
++BUILD_BROKEN_ENG_DEBUG_TAGS := true
++BUILD_BROKEN_USES_BUILD_COPY_HEADERS := true
++SELINUX_IGNORE_NEVERALLOWS := true
++USE_XML_AUDIO_POLICY_CONF := 1
++TARGET_FS_CONFIG_GEN := $(LOCAL_PATH)/config.fs
++
++# ownandroid: System-as-root -> / ist schreibgeschuetzt; Einhaengepunkt fuer PDS-Werksdaten (WLAN-NVS)
++BOARD_ROOT_EXTRA_FOLDERS := pds
+diff --git a/OptAtom.mk b/OptAtom.mk
+index 3327d92..2af8563 100644
+--- a/OptAtom.mk
++++ b/OptAtom.mk
+@@ -6,50 +6,10 @@ ARCH_X86_HAVE_SSE3  := true
+ ARCH_X86_HAVE_SSSE3 := true
+ ARCH_X86_HAVE_MOVBE := true
+ ARCH_X86_HAVE_POPCNT := false
+-BOARD_GLOBAL_CFLAGS += \
+-                        -O2 \
+-                        -flto \
+-                        -march=atom \
+-                        -mmmx \
+-                        -m8bit-idiv \
+-                        -msse \
+-                        -msse2 \
+-                        -msse3 \
+-                        -mssse3 \
+-                        -mpclmul \
+-                        -mcx16 \
+-                        -msahf \
+-                        -mmovbe \
+-                        -ftree-vectorize \
+-                        -fomit-frame-pointer \
+-                        -finline-functions \
+-                        -fpredictive-commoning \
+-                        -fgcse-after-reload \
+-                        -fforce-addr \
+-                        -ffast-math \
+-                        -fsingle-precision-constant \
+-                        -floop-block \
+-                        -floop-interchange \
+-                        -floop-strip-mine \
+-                        -floop-parallelize-all \
+-                        -ftree-parallelize-loops=2 \
+-                        -ftree-loop-if-convert \
+-                        -ftree-loop-if-convert-stores \
+-                        -ftree-loop-distribution \
+-                        -foptimize-register-move \
+-                        -fgraphite-identity \
++# Android 10: globale GCC-Optimierungsflags entfernt (fast-math/LTO/omit-frame-pointer
++# brechen clang-Builds auf x86-32 und verfaelschen Gleitkomma). Atom-Tuning kommt ueber
++# TARGET_ARCH_VARIANT := atom.
+ 
+-# The following are very specific to our Atom
+-BOARD_GLOBAL_CFLAGS += \
+-                        --param l1-cache-line-size=64 \
+-                        --param l1-cache-size=24 \
+-                        --param l2-cache-size=512 \
+-
+-BOARD_GLOBAL_CFLAGS += -DUSE_SSSE3 -DUSE_SSE2
+-BOARD_GLOBAL_CPPFLAGS += -march=bonnel -fno-exceptions
+-BOARD_GLOBAL_LDFLAGS += -Wl,-O1
+-
+-# We only have 1GB of RAM
+ MALLOC_SVELTE := true
+ 
+ # Intel ART optimized build flags (needs art-extension)
+diff --git a/config.fs b/config.fs
+new file mode 100644
+index 0000000..cb6d5b8
+--- /dev/null
++++ b/config.fs
+@@ -0,0 +1,26 @@
++# Motorola RAZR i (smi), Android 10: Motorola-Gruppen im OEM-Bereich (2900-2999).
++# Frueher als AID_MOT_* (9000+) in android_filesystem_config.h; Gruppennamen jetzt vendor_mot_*.
++[AID_VENDOR_MOT_ACCY]
++value: 2900
++[AID_VENDOR_MOT_PWRIC]
++value: 2901
++[AID_VENDOR_MOT_USB]
++value: 2902
++[AID_VENDOR_MOT_DRM]
++value: 2903
++[AID_VENDOR_MOT_TCMD]
++value: 2904
++[AID_VENDOR_MOT_SEC_RTC]
++value: 2905
++[AID_VENDOR_MOT_TOMBSTONE]
++value: 2906
++[AID_VENDOR_MOT_TPAPI]
++value: 2907
++[AID_VENDOR_MOT_SECCLKD]
++value: 2908
++[AID_VENDOR_MOT_WHISPER]
++value: 2909
++[AID_VENDOR_MOT_CAIF]
++value: 2910
++[AID_VENDOR_MOT_DLNA]
++value: 2911
+diff --git a/device.mk b/device.mk
+index 40f3efc..2e3314f 100644
+--- a/device.mk
++++ b/device.mk
+@@ -70,8 +70,8 @@ PRODUCT_PACKAGES += \
+ PRODUCT_PROPERTY_OVERRIDES += ro.config.low_ram=true
+ 
+ # Doze
+-PRODUCT_PACKAGES += \
+-   LineageActions
++# Android 10: LineageActions vorerst aus (Support-Lib-Konflikt, spaeter auf AndroidX umstellen)
++# PRODUCT_PACKAGES += LineageActions
+ 
+ # Radio
+ PRODUCT_PACKAGES += \
+@@ -153,6 +153,8 @@ PRODUCT_PACKAGES += \
+     pvr_drv_video \
+     libpvr2d
+ 
++# Android 10: Intel-Video-HW (Medfield) vorerst aus, siehe INTEL_VA in BoardConfig
++ifeq ($(INTEL_VA),true)
+ # libva
+ PRODUCT_PACKAGES += \
+     libva \
+@@ -186,9 +188,14 @@ PRODUCT_PACKAGES += \
+     libOMXVideoEncoderMPEG4
+ #    libOMXVideoDecoderAVCSecure \
+ 
+-# libwsbm
++endif
++
++# ownandroid: hwcomposer.smi braucht libwsbm + libva (auch ohne HW-Video)
+ PRODUCT_PACKAGES += \
+-    libwsbm
++    libwsbm \
++    libva \
++    libva-android \
++    libva-tpi
+ 
+ # libdrm
+ PRODUCT_PACKAGES += \
+@@ -233,7 +240,6 @@ PRODUCT_PACKAGES += \
+     libcurl \
+     tcpdump \
+     libcorkscrew \
+-    imgdiff \
+     com.android.future.usb.accessory \
+     android.hardware.memtrack@1.0-impl \
+     android.hardware.usb@1.0-service.basic
+@@ -276,11 +282,7 @@ PRODUCT_PACKAGES += \
+     hostapd.conf \
+     p2p_supplicant.conf \
+     wpa_supplicant.conf \
+-    wl128x-fw-4-sr.bin \
+-    wl128x-fw-4-mr.bin \
+-    wl128x-fw-4-plt.bin \
+-    wl1271-nvs_128x.bin \
+-    TQS.ini
++    smi_wifi_nvs_links
+ PRODUCT_PROPERTY_OVERRIDES += \
+     wifi.interface=wlan0 \
+     softap.interface=wlan0 \
+@@ -338,7 +340,12 @@ PRODUCT_COPY_FILES += \
+ 
+ # MediaProfile and Audio
+ PRODUCT_COPY_FILES += \
+-    $(LOCAL_PATH)/prebuilt/etc/audio_policy.conf:system/etc/audio_policy.conf \
++    $(LOCAL_PATH)/prebuilt/etc/audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_configuration.xml \
++    frameworks/av/services/audiopolicy/config/a2dp_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/a2dp_audio_policy_configuration.xml \
++    frameworks/av/services/audiopolicy/config/usb_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/usb_audio_policy_configuration.xml \
++    frameworks/av/services/audiopolicy/config/r_submix_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/r_submix_audio_policy_configuration.xml \
++    frameworks/av/services/audiopolicy/config/audio_policy_volumes.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_volumes.xml \
++    frameworks/av/services/audiopolicy/config/default_volume_tables.xml:$(TARGET_COPY_OUT_VENDOR)/etc/default_volume_tables.xml \
+     $(LOCAL_PATH)/prebuilt/etc/media_profiles.xml:system/etc/media_profiles.xml \
+     $(LOCAL_PATH)/prebuilt/etc/media_codecs.xml:system/etc/media_codecs.xml \
+     $(LOCAL_PATH)/prebuilt/etc/wrs_omxil_components.list:system/etc/wrs_omxil_components.list \
+@@ -390,7 +397,52 @@ PRODUCT_PACKAGES += \
+     RazrIChargeCurrent
+ 
+ # Nfc
+-$(call inherit-product, $(LOCAL_PATH)/modules/nfc/nfc.mk)
++# TODO Android 10: alter pn544-Stack (libnfc) fehlt, spaeter portieren
++# $(call inherit-product, $(LOCAL_PATH)/modules/nfc/nfc.mk)
+ 
+ # Shared Transport (BLUETOOTH,FM,GPS)
+ $(call inherit-product-if-exists, hardware/ti/wpan/ti-wpan-products.mk)
++
++# TODO ownandroid: NUR fuer die Portierungsphase - ADB ohne Bestaetigung, vor Alltagsnutzung entfernen!
++PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
++    ro.adb.secure=0 \
++    persist.sys.usb.config=mtp,adb
++
++
++# ownandroid: Diagnose im Recovery
++PRODUCT_COPY_FILES += \
++    $(LOCAL_PATH)/rootdir/etc/logdump.sh:$(TARGET_COPY_OUT_RECOVERY)/root/logdump.sh
++PRODUCT_COPY_FILES += \
++    $(LOCAL_PATH)/rootdir/etc/bootlog.sh:$(TARGET_COPY_OUT_SYSTEM)/bin/bootlog.sh
++
++# ownandroid: TI Shared-Transport-Lader (Bluetooth/FM/GPS ueber WL128x)
++PRODUCT_PACKAGES += \
++    uim-sysfs
++
++# ownandroid: Codec2 braucht ION (Kernel 3.0 hat keins) -> nur OMX-Codecs verwenden
++PRODUCT_PROPERTY_OVERRIDES += \
++    debug.stagefright.ccodec=0
++
++# ownandroid: WLAN-/FM-Firmware aus der Original-Firmware (die CM-Pakete dafuer fehlen)
++PRODUCT_COPY_FILES += \
++    $(LOCAL_PATH)/prebuilt/wifi/wl128x-fw-4-sr.bin:$(TARGET_COPY_OUT_SYSTEM)/etc/firmware/ti-connectivity/wl128x-fw-4-sr.bin \
++    $(LOCAL_PATH)/prebuilt/wifi/wl128x-fw-4-mr.bin:$(TARGET_COPY_OUT_SYSTEM)/etc/firmware/ti-connectivity/wl128x-fw-4-mr.bin \
++    $(LOCAL_PATH)/prebuilt/wifi/wl128x-fw-4-plt.bin:$(TARGET_COPY_OUT_SYSTEM)/etc/firmware/ti-connectivity/wl128x-fw-4-plt.bin \
++    $(LOCAL_PATH)/prebuilt/wifi/fm_rx_init_1283.2.bts:$(TARGET_COPY_OUT_SYSTEM)/etc/firmware/fm_rx_init_1283.2.bts \
++    $(LOCAL_PATH)/prebuilt/wifi/fmc_init_1283.2.bts:$(TARGET_COPY_OUT_SYSTEM)/etc/firmware/fmc_init_1283.2.bts \
++    $(LOCAL_PATH)/prebuilt/wifi/wl1271-nvs.bin:$(TARGET_COPY_OUT_SYSTEM)/etc/wifi/wl1271-nvs.bin \
++    $(LOCAL_PATH)/prebuilt/wifi/TQS.ini:$(TARGET_COPY_OUT_SYSTEM)/etc/wifi/TQS.ini
++
++# ownandroid: kein Hersteller-WLAN-HAL (TI wl12xx hat keinen) -> Android 10 nutzt nur wificond + Supplicant
++
++# ownandroid: Kamera-Blob braucht diese Original-Bibliothek (ABI-genau, aus 9.8.2I-50)
++PRODUCT_COPY_FILES += \
++    $(LOCAL_PATH)/prebuilt/camera/libintelmetadatabuffer.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libintelmetadatabuffer.so
++
++# ownandroid: Standard-Zeitzone
++PRODUCT_PROPERTY_OVERRIDES += persist.sys.timezone=Europe/Berlin
++
++# ownandroid: Einrichtung nach dem Flashen
++PRODUCT_COPY_FILES += \
++    $(LOCAL_PATH)/rootdir/etc/ownandroid-setup.sh:$(TARGET_COPY_OUT_SYSTEM)/bin/ownandroid-setup.sh \
++    $(LOCAL_PATH)/rootdir/etc/init.ownandroid.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/ownandroid.rc
+diff --git a/include/hardware/gralloc.h b/include/hardware/gralloc.h
+index 09ecd52..20e3231 100644
+--- a/include/hardware/gralloc.h
++++ b/include/hardware/gralloc.h
+@@ -67,69 +67,72 @@ __BEGIN_DECLS
+ 
+ enum {
+     /* buffer is never read in software */
+-    GRALLOC_USAGE_SW_READ_NEVER         = 0x00000000,
++    GRALLOC_USAGE_SW_READ_NEVER         = 0x00000000U,
+     /* buffer is rarely read in software */
+-    GRALLOC_USAGE_SW_READ_RARELY        = 0x00000002,
++    GRALLOC_USAGE_SW_READ_RARELY        = 0x00000002U,
+     /* buffer is often read in software */
+-    GRALLOC_USAGE_SW_READ_OFTEN         = 0x00000003,
++    GRALLOC_USAGE_SW_READ_OFTEN         = 0x00000003U,
+     /* mask for the software read values */
+-    GRALLOC_USAGE_SW_READ_MASK          = 0x0000000F,
++    GRALLOC_USAGE_SW_READ_MASK          = 0x0000000FU,
+ 
+     /* buffer is never written in software */
+-    GRALLOC_USAGE_SW_WRITE_NEVER        = 0x00000000,
++    GRALLOC_USAGE_SW_WRITE_NEVER        = 0x00000000U,
+     /* buffer is rarely written in software */
+-    GRALLOC_USAGE_SW_WRITE_RARELY       = 0x00000020,
++    GRALLOC_USAGE_SW_WRITE_RARELY       = 0x00000020U,
+     /* buffer is often written in software */
+-    GRALLOC_USAGE_SW_WRITE_OFTEN        = 0x00000030,
++    GRALLOC_USAGE_SW_WRITE_OFTEN        = 0x00000030U,
+     /* mask for the software write values */
+-    GRALLOC_USAGE_SW_WRITE_MASK         = 0x000000F0,
++    GRALLOC_USAGE_SW_WRITE_MASK         = 0x000000F0U,
+ 
+     /* buffer will be used as an OpenGL ES texture */
+-    GRALLOC_USAGE_HW_TEXTURE            = 0x00000100,
++    GRALLOC_USAGE_HW_TEXTURE            = 0x00000100U,
+     /* buffer will be used as an OpenGL ES render target */
+-    GRALLOC_USAGE_HW_RENDER             = 0x00000200,
++    GRALLOC_USAGE_HW_RENDER             = 0x00000200U,
+     /* buffer will be used by the 2D hardware blitter */
+-    GRALLOC_USAGE_HW_2D                 = 0x00000400,
++    GRALLOC_USAGE_HW_2D                 = 0x00000400U,
+     /* buffer will be used by the HWComposer HAL module */
+-    GRALLOC_USAGE_HW_COMPOSER           = 0x00000800,
++    GRALLOC_USAGE_HW_COMPOSER           = 0x00000800U,
+     /* buffer will be used with the framebuffer device */
+-    GRALLOC_USAGE_HW_FB                 = 0x00001000,
++    GRALLOC_USAGE_HW_FB                 = 0x00001000U,
+ 
+     /* buffer should be displayed full-screen on an external display when
+      * possible */
+-    GRALLOC_USAGE_EXTERNAL_DISP         = 0x00002000,
++    GRALLOC_USAGE_EXTERNAL_DISP         = 0x00002000U,
+ 
+     /* Must have a hardware-protected path to external display sink for
+      * this buffer.  If a hardware-protected path is not available, then
+      * either don't composite only this buffer (preferred) to the
+      * external sink, or (less desirable) do not route the entire
+      * composition to the external sink.  */
+-    GRALLOC_USAGE_PROTECTED             = 0x00004000,
++    GRALLOC_USAGE_PROTECTED             = 0x00004000U,
+ 
+     /* buffer may be used as a cursor */
+-    GRALLOC_USAGE_CURSOR                = 0x00008000,
++    GRALLOC_USAGE_CURSOR                = 0x00008000U,
+ 
+     /* buffer will be used with the HW video encoder */
+-    GRALLOC_USAGE_HW_VIDEO_ENCODER      = 0x00010000,
++    GRALLOC_USAGE_HW_VIDEO_ENCODER      = 0x00010000U,
+     /* buffer will be written by the HW camera pipeline */
+-    GRALLOC_USAGE_HW_CAMERA_WRITE       = 0x00020000,
++    GRALLOC_USAGE_HW_CAMERA_WRITE       = 0x00020000U,
+     /* buffer will be read by the HW camera pipeline */
+-    GRALLOC_USAGE_HW_CAMERA_READ        = 0x00040000,
++    GRALLOC_USAGE_HW_CAMERA_READ        = 0x00040000U,
+     /* buffer will be used as part of zero-shutter-lag queue */
+-    GRALLOC_USAGE_HW_CAMERA_ZSL         = 0x00060000,
++    GRALLOC_USAGE_HW_CAMERA_ZSL         = 0x00060000U,
+     /* mask for the camera access values */
+-    GRALLOC_USAGE_HW_CAMERA_MASK        = 0x00060000,
++    GRALLOC_USAGE_HW_CAMERA_MASK        = 0x00060000U,
+     /* mask for the software usage bit-mask */
+-    GRALLOC_USAGE_HW_MASK               = 0x00071F00,
++    GRALLOC_USAGE_HW_MASK               = 0x00071F00U,
+ 
+     /* buffer will be used as a RenderScript Allocation */
+-    GRALLOC_USAGE_RENDERSCRIPT          = 0x00100000,
++    GRALLOC_USAGE_RENDERSCRIPT          = 0x00100000U,
+ 
+     /* Set by the consumer to indicate to the producer that they may attach a
+      * buffer that they did not detach from the BufferQueue. Will be filtered
+      * out by GRALLOC_USAGE_ALLOC_MASK, so gralloc modules will not need to
+      * handle this flag. */
+-    GRALLOC_USAGE_FOREIGN_BUFFERS       = 0x00200000,
++    GRALLOC_USAGE_FOREIGN_BUFFERS       = 0x00200000U,
++
++    /* buffer will be used as input to HW HEIC image encoder */
++    GRALLOC_USAGE_HW_IMAGE_ENCODER      = 0x08000000U,
+ 
+     /* Mask of all flags which could be passed to a gralloc module for buffer
+      * allocation. Any flags not in this mask do not need to be handled by
+@@ -137,24 +140,18 @@ enum {
+     GRALLOC_USAGE_ALLOC_MASK            = ~(GRALLOC_USAGE_FOREIGN_BUFFERS),
+ 
+     /* implementation-specific private usage flags */
+-    GRALLOC_USAGE_PRIVATE_0             = 0x10000000,
+-    GRALLOC_USAGE_PRIVATE_1             = 0x20000000,
+-    GRALLOC_USAGE_PRIVATE_2             = 0x40000000,
+-    GRALLOC_USAGE_PRIVATE_3             = 0x80000000,
+-    GRALLOC_USAGE_PRIVATE_MASK          = 0xF0000000,
+-
+-#ifdef EXYNOS4_ENHANCEMENTS
+-    /* SAMSUNG */
+-    GRALLOC_USAGE_PRIVATE_NONECACHE     = 0x00800000,
+-
+-    GRALLOC_USAGE_HW_FIMC1              = 0x01000000,
+-    GRALLOC_USAGE_HW_ION                = 0x02000000,
+-    GRALLOC_USAGE_YUV_ADDR              = 0x04000000,
+-    GRALLOC_USAGE_CAMERA                = 0x08000000,
+-
+-    /* SEC Private usage , for Overlay path at HWC */
+-    GRALLOC_USAGE_HWC_HWOVERLAY         = 0x20000000,
+-#endif
++    GRALLOC_USAGE_PRIVATE_0             = 0x10000000U,
++    GRALLOC_USAGE_PRIVATE_1             = 0x20000000U,
++    GRALLOC_USAGE_PRIVATE_2             = 0x40000000U,
++    GRALLOC_USAGE_PRIVATE_3             = 0x80000000U,
++    GRALLOC_USAGE_PRIVATE_MASK          = 0xF0000000U,
++
++    /* Intel/Medfield (Motorola smi) private usage bits, for the PowerVR gralloc blobs */
++    GRALLOC_USAGE_PRIVATE_NONECACHE     = 0x00800000U,
++    GRALLOC_USAGE_HW_ION                = 0x02000000U,
++    GRALLOC_USAGE_YUV_ADDR              = 0x04000000U,
++    GRALLOC_USAGE_CAMERA                = 0x08000000U,
++    GRALLOC_USAGE_HWC_HWOVERLAY         = 0x20000000U,
+ };
+ 
+ /*****************************************************************************/
+@@ -249,10 +246,6 @@ typedef struct gralloc_module_t {
+     int (*unlock)(struct gralloc_module_t const* module,
+             buffer_handle_t handle);
+ 
+-#ifdef EXYNOS4_ENHANCEMENTS
+-    int (*getphys) (struct gralloc_module_t const* module,
+-            buffer_handle_t handle, void** paddr);
+-#endif
+ 
+     /* reserved for future use */
+     int (*perform)(struct gralloc_module_t const* module,
+@@ -283,7 +276,6 @@ typedef struct gralloc_module_t {
+             int l, int t, int w, int h,
+             struct android_ycbcr *ycbcr);
+ 
+-#ifndef PSBVIDEO_MFLD
+     /*
+      * The (*lockAsync)() method is like the (*lock)() method except
+      * that the buffer's sync fence object is passed into the lock
+@@ -329,11 +321,38 @@ typedef struct gralloc_module_t {
+             int l, int t, int w, int h,
+             struct android_ycbcr *ycbcr, int fenceFd);
+ 
++    /* getTransportSize(..., outNumFds, outNumInts)
++     * This function is mandatory on devices running IMapper2.1 or higher.
++     *
++     * Get the transport size of a buffer. An imported buffer handle is a raw
++     * buffer handle with the process-local runtime data appended. This
++     * function, for example, allows a caller to omit the process-local
++     * runtime data at the tail when serializing the imported buffer handle.
++     *
++     * Note that a client might or might not omit the process-local runtime
++     * data when sending an imported buffer handle. The mapper must support
++     * both cases on the receiving end.
++     */
++    int32_t (*getTransportSize)(
++            struct gralloc_module_t const* module, buffer_handle_t handle, uint32_t *outNumFds,
++            uint32_t *outNumInts);
++
++    /* validateBufferSize(..., w, h, format, usage, stride)
++     * This function is mandatory on devices running IMapper2.1 or higher.
++     *
++     * Validate that the buffer can be safely accessed by a caller who assumes
++     * the specified width, height, format, usage, and stride. This must at least validate
++     * that the buffer size is large enough. Validating the buffer against
++     * individual buffer attributes is optional.
++     */
++    int32_t (*validateBufferSize)(
++            struct gralloc_module_t const* device, buffer_handle_t handle,
++            uint32_t w, uint32_t h, int32_t format, int usage,
++            uint32_t stride);
++
+     /* reserved for future use */
+-    void* reserved_proc[3];
+-#else
+-    void* reserved_proc[6];
+-#endif
++    void* reserved_proc[1];
++
+ } gralloc_module_t;
+ 
+ /*****************************************************************************/
+@@ -392,11 +411,7 @@ typedef struct alloc_device_t {
+ static inline int gralloc_open(const struct hw_module_t* module, 
+         struct alloc_device_t** device) {
+     return module->methods->open(module, 
+-#ifdef __cplusplus
+-            GRALLOC_HARDWARE_GPU0, reinterpret_cast<struct hw_device_t**> (device));
+-#else
+-            GRALLOC_HARDWARE_GPU0, (struct hw_device_t**)device);
+-#endif
++            GRALLOC_HARDWARE_GPU0, TO_HW_DEVICE_T_OPEN(device));
+ }
+ 
+ static inline int gralloc_close(struct alloc_device_t* device) {
+diff --git a/include/private/android_filesystem_config.h b/include/private/android_filesystem_config.h
+index 8ce5640..dc66407 100644
+--- a/include/private/android_filesystem_config.h
++++ b/include/private/android_filesystem_config.h
+@@ -129,6 +129,12 @@
+ #define AID_STATSD 1066          /* statsd daemon */
+ #define AID_INCIDENTD 1067       /* incidentd daemon */
+ #define AID_SECURE_ELEMENT 1068  /* secure element subsystem */
++#define AID_LMKD 1069            /* low memory killer daemon */
++#define AID_LLKD 1070            /* live lock daemon */
++#define AID_IORAPD 1071          /* input/output readahead and pin daemon */
++#define AID_GPU_SERVICE 1072     /* GPU service daemon */
++#define AID_NETWORK_STACK 1073   /* network stack service */
++#define AID_GSID 1074            /* GSI service daemon */
+ /* Changes to this file must be made in AOSP, *not* in internal branches. */
+ 
+ #define AID_SHELL 2000 /* adb and debug shell user */
+@@ -157,20 +163,7 @@
+ #define AID_OEM_RESERVED_2_START 5000
+ #define AID_OEM_RESERVED_2_END 5999
+ 
+-/* STARGO: begin Motorola */
+-#define AID_MOT_ACCY      9000  /* access to accessory */
+-#define AID_MOT_PWRIC     9001  /* power IC */
+-#define AID_MOT_USB       9002  /* mot usb */
+-#define AID_MOT_DRM       9003  /* can access DRM resource. */
+-#define AID_MOT_TCMD      9004  /* mot_tcmd */
+-#define AID_MOT_SEC_RTC   9005  /* mot cpcap rtc */
+-#define AID_MOT_TOMBSTONE 9006
+-#define AID_MOT_TPAPI     9007  /* mot_tpapi */
+-#define AID_MOT_SECCLKD   9008  /* mot_secclkd */
+-#define AID_MOT_WHISPER   9009  /* Whisper Protocol access */
+-#define AID_MOT_CAIF      9010  /* can create CAIF sockets */
+-#define AID_MOT_DLNA      9011  /* DLNA native */
+-/* STARGO: end Motorola */
++/* Motorola-Gruppen: siehe device/motorola/smi/config.fs (Android 10) */
+ 
+ #define AID_EVERYBODY 9997 /* shared between all apps in the same profile */
+ #define AID_MISC 9998      /* access to misc storage */
+@@ -200,7 +193,8 @@
+  */
+ #define AID_OVERFLOWUID 65534 /* unmapped user in the user namespace */
+ 
+-#define AID_ISOLATED_START 99000 /* start of uids for fully isolated sandboxed processes */
++/* use the ranges below to determine whether a process is isolated */
++#define AID_ISOLATED_START 90000 /* start of uids for fully isolated sandboxed processes */
+ #define AID_ISOLATED_END 99999   /* end of uids for fully isolated sandboxed processes */
+ 
+ #define AID_USER 100000        /* TODO: switch users over to AID_USER_OFFSET */
+diff --git a/include/tinyalsa/asoundlib.h b/include/tinyalsa/asoundlib.h
+index 048c54c..bfadd77 100644
+--- a/include/tinyalsa/asoundlib.h
++++ b/include/tinyalsa/asoundlib.h
+@@ -68,6 +68,9 @@ struct pcm;
+ #define	PCM_STATE_SUSPENDED	7
+ #define	PCM_STATE_DISCONNECTED	8
+ 
++/* TLV header size*/
++#define TLV_HEADER_SIZE (2 * sizeof(unsigned int))
++
+ /* Bit formats */
+ enum pcm_format {
+     PCM_FORMAT_INVALID = -1,
+@@ -106,9 +109,7 @@ struct pcm_config {
+     unsigned int start_threshold;
+     unsigned int stop_threshold;
+     unsigned int silence_threshold;
+-#ifndef IGNORE_SILENCE_SIZE
+     unsigned int silence_size;
+-#endif
+ 
+     /* Minimum number of frames available before pcm_mmap_write() will actually
+      * write into the kernel buffer. Only used if the stream is opened in mmap mode
+@@ -222,6 +223,9 @@ unsigned int pcm_get_latency(struct pcm *pcm);
+ int pcm_get_htimestamp(struct pcm *pcm, unsigned int *avail,
+                        struct timespec *tstamp);
+ 
++/* Returns the subdevice on which the pcm has been opened */
++unsigned int pcm_get_subdevice(struct pcm *pcm);
++
+ /* Write data to the fifo.
+  * Will start playback on the first write or on a write that
+  * occurs after a fifo underrun.
+@@ -239,6 +243,10 @@ int pcm_mmap_begin(struct pcm *pcm, void **areas, unsigned int *offset,
+ int pcm_mmap_commit(struct pcm *pcm, unsigned int offset, unsigned int frames);
+ int pcm_mmap_avail(struct pcm *pcm);
+ 
++/* Returns current read/write position in the mmap buffer with associated time stamp.
++ */
++int pcm_mmap_get_hw_ptr(struct pcm* pcm, unsigned int *hw_ptr, struct timespec *tstamp);
++
+ /* Prepare the PCM substream to be triggerable */
+ int pcm_prepare(struct pcm *pcm);
+ /* Start and stop a PCM channel that doesn't transfer data */
+@@ -275,9 +283,6 @@ const char *mixer_get_name(struct mixer *mixer);
+ unsigned int mixer_get_num_ctls(struct mixer *mixer);
+ struct mixer_ctl *mixer_get_ctl(struct mixer *mixer, unsigned int id);
+ struct mixer_ctl *mixer_get_ctl_by_name(struct mixer *mixer, const char *name);
+-struct mixer_ctl *mixer_get_ctl_by_name_and_index(struct mixer *mixer,
+-                                                  const char *name,
+-                                                  unsigned int index);
+ 
+ /* Get info about mixer controls */
+ const char *mixer_ctl_get_name(struct mixer_ctl *ctl);
+@@ -299,15 +304,25 @@ int mixer_ctl_get_percent(struct mixer_ctl *ctl, unsigned int id);
+ int mixer_ctl_set_percent(struct mixer_ctl *ctl, unsigned int id, int percent);
+ 
+ int mixer_ctl_get_value(struct mixer_ctl *ctl, unsigned int id);
++int mixer_ctl_is_access_tlv_rw(struct mixer_ctl *ctl);
+ int mixer_ctl_get_array(struct mixer_ctl *ctl, void *array, size_t count);
+ int mixer_ctl_set_value(struct mixer_ctl *ctl, unsigned int id, int value);
+ int mixer_ctl_set_array(struct mixer_ctl *ctl, const void *array, size_t count);
+ int mixer_ctl_set_enum_by_string(struct mixer_ctl *ctl, const char *string);
+ 
+-/* Determe range of integer mixer controls */
++/* Determine range of integer mixer controls */
+ int mixer_ctl_get_range_min(struct mixer_ctl *ctl);
+ int mixer_ctl_get_range_max(struct mixer_ctl *ctl);
+ 
++int mixer_subscribe_events(struct mixer *mixer, int subscribe);
++int mixer_wait_event(struct mixer *mixer, int timeout);
++int mixer_consume_event(struct mixer *mixer);
++
++/* Motorola smi: von libshim_audio bereitgestellt (alte Intel-Blobs erwarten sie) */
++struct mixer_ctl *mixer_get_ctl_by_name_and_index(struct mixer *mixer,
++                                                  const char *name,
++                                                  unsigned int index);
++
+ #if defined(__cplusplus)
+ }  /* extern "C" */
+ #endif
+diff --git a/lineage_smi.mk b/lineage_smi.mk
+index 39b67e9..85b5de2 100644
+--- a/lineage_smi.mk
++++ b/lineage_smi.mk
+@@ -22,11 +22,17 @@
+ # lines, full and maserati, hence its name.
+ #
+ 
++# TODO ownandroid: NUR Portierungsphase - ADB ohne Schluessel-Bestaetigung. Vor Alltagsnutzung entfernen!
++WITH_ADB_INSECURE := true
++
+ # Inherit from those products. Most specific first.
+ $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base_telephony.mk)
+ 
++# Android Go (1 GB RAM)
++$(call inherit-product, $(SRC_TARGET_DIR)/product/go_defaults.mk)
++
+ # Inherit some common Lineage stuff.
+-$(call inherit-product, vendor/lineage/config/common_full_phone.mk)
++$(call inherit-product, vendor/lineage/config/common_mini_phone.mk)
+ 
+ # Inherit from smi device
+ $(call inherit-product, device/motorola/smi/device.mk)
+diff --git a/manifest.xml b/manifest.xml
+index 63d7e97..eb07846 100644
+--- a/manifest.xml
++++ b/manifest.xml
+@@ -106,7 +106,7 @@
+     <hal format="hidl">
+         <name>android.hardware.wifi.supplicant</name>
+         <transport>hwbinder</transport>
+-        <version>1.1</version>
++        <version>1.2</version>
+         <interface>
+             <name>ISupplicant</name>
+             <instance>default</instance>
+@@ -114,7 +114,7 @@
+     </hal>
+     <hal format="hidl">
+         <name>android.hardware.camera.provider</name>
+-        <transport>hwbinder</transport>
++        <transport arch="32">passthrough</transport>
+         <version>2.4</version>
+         <interface>
+             <name>ICameraProvider</name>
+@@ -130,4 +130,13 @@
+             <instance>default</instance>
+         </interface>
+     </hal>
++    <hal format="hidl">
++        <name>android.hardware.audio</name>
++        <transport arch="32">passthrough</transport>
++        <version>2.0</version>
++        <interface>
++            <name>IDevicesFactory</name>
++            <instance>default</instance>
++        </interface>
++    </hal>
+ </manifest>
+diff --git a/modules/camerawrapper/Android.mk b/modules/camerawrapper/Android.mk
+index df6c446..3801dd9 100644
+--- a/modules/camerawrapper/Android.mk
++++ b/modules/camerawrapper/Android.mk
+@@ -8,7 +8,10 @@ LOCAL_C_INCLUDES := \
+     system/core/base/include
+ 
+ LOCAL_HEADER_LIBRARIES := \
+-    libnativebase_headers
++    libnativebase_headers \
++    libnativewindow_headers \
++    libhardware_headers \
++    media_plugin_headers
+ 
+ LOCAL_SRC_FILES := \
+     CameraWrapper.cpp
+@@ -17,7 +20,7 @@ LOCAL_STATIC_LIBRARIES := \
+     libarect
+ 
+ LOCAL_SHARED_LIBRARIES := \
+-    libhardware liblog libcamera_client libutils \
++    libhardware liblog libcamera_client libutils libui libgui \
+     android.hidl.token@1.0-utils \
+     android.hardware.graphics.bufferqueue@1.0
+ 
+diff --git a/modules/camerawrapper/CameraWrapper.cpp b/modules/camerawrapper/CameraWrapper.cpp
+index 34bdae8..1ee83ca 100644
+--- a/modules/camerawrapper/CameraWrapper.cpp
++++ b/modules/camerawrapper/CameraWrapper.cpp
+@@ -35,7 +35,21 @@
+ #include <camera/Camera.h>
+ #include <camera/CameraParameters2.h>
+ 
+-extern "C" void android_set_application_target_sdk_version(uint32_t target);
++#include <dlfcn.h>
++
++// Android 10: android_set_application_target_sdk_version liegt jetzt in libdl_android
++// (nur fuer APEX exportiert). Zur Laufzeit holen, damit die alten Kamera-Blobs mit
++// Target-SDK K geladen werden.
++static void set_target_sdk_k() {
++    typedef void (*set_sdk_t)(uint32_t);
++    void* h = dlopen("libdl_android.so", RTLD_NOW);
++    set_sdk_t fn = h ? reinterpret_cast<set_sdk_t>(dlsym(h, "android_set_application_target_sdk_version")) : nullptr;
++    if (fn != nullptr) {
++        fn(__ANDROID_API_K__);
++    } else {
++        ALOGE("android_set_application_target_sdk_version nicht gefunden: %s", dlerror());
++    }
++}
+ 
+ using namespace android;
+ 
+@@ -515,7 +529,7 @@ static int camera_device_open(const hw_module_t* module, const char* name,
+     wrapper_camera_device_t* camera_device = NULL;
+     camera_device_ops_t* camera_ops = NULL;
+ 
+-    android_set_application_target_sdk_version(__ANDROID_API_K__);
++    set_target_sdk_k();
+ 
+     Mutex::Autolock lock(gCameraWrapperLock);
+ 
+diff --git a/modules/libshims/Android.mk b/modules/libshims/Android.mk
+index 4295968..ef395c0 100644
+--- a/modules/libshims/Android.mk
++++ b/modules/libshims/Android.mk
+@@ -5,7 +5,7 @@ LOCAL_PATH := $(call my-dir)
+ include $(CLEAR_VARS)
+ 
+ LOCAL_SRC_FILES := icu51.c mixer.c
+-LOCAL_SHARED_LIBRARIES := libicuuc libicui18n 
++LOCAL_SHARED_LIBRARIES := libandroidicu
+ LOCAL_MODULE := libshim_audio
+ LOCAL_MODULE_TAGS := optional
+ 
+@@ -34,7 +34,7 @@ include $(BUILD_SHARED_LIBRARY)
+ include $(CLEAR_VARS)
+ 
+ LOCAL_SRC_FILES := icu51.c
+-LOCAL_SHARED_LIBRARIES := libicuuc libicui18n
++LOCAL_SHARED_LIBRARIES := libandroidicu
+ LOCAL_MODULE := libshim_mmgr
+ LOCAL_MODULE_TAGS := optional
+ 
+diff --git a/modules/libshims/houdini.c b/modules/libshims/houdini.c
+index 82e1c5a..6091da0 100644
+--- a/modules/libshims/houdini.c
++++ b/modules/libshims/houdini.c
+@@ -1,10 +1,10 @@
+ #include <stdint.h>
+ 
+ __attribute__((__weak__, visibility("default")))
+-uint32_t __loader_android_get_application_target_sdk_version();
++int __loader_android_get_application_target_sdk_version();
+ 
+ 
+ __attribute__((__weak__))
+-uint32_t android_get_application_target_sdk_version() {
++int android_get_application_target_sdk_version() {
+   return __loader_android_get_application_target_sdk_version();
+ }
+diff --git a/modules/ril/libril/ril.cpp b/modules/ril/libril/ril.cpp
+index fbf7ee0..172a082 100644
+--- a/modules/ril/libril/ril.cpp
++++ b/modules/ril/libril/ril.cpp
+@@ -22,6 +22,7 @@
+ #include <telephony/ril_cdma_sms.h>
+ #include <cutils/sockets.h>
+ #include <cutils/jstring.h>
++#include <hwbinder/ProcessState.h>
+ #include <telephony/record_stream.h>
+ #include <utils/Log.h>
+ #include <utils/SystemClock.h>
+@@ -1240,4 +1241,11 @@ rilSocketIdToString(RIL_SOCKET_ID socket_id)
+     }
+ }
+ 
++// Android 10: rild ruft initWithMmapSize() vor RIL_register auf (aus AOSP-10 libril uebernommen)
++#define HW_BINDER_MMAP_SIZE 524288
++extern "C" void
++initWithMmapSize() {
++    android::hardware::ProcessState::initWithMmapSize((size_t)(HW_BINDER_MMAP_SIZE));
++}
++
+ } /* namespace android */
+diff --git a/packages/Android.mk b/packages/Android.mk
+new file mode 100644
+index 0000000..5053e7d
+--- /dev/null
++++ b/packages/Android.mk
+@@ -0,0 +1 @@
++include $(call all-subdir-makefiles)
+diff --git a/prebuilt/etc/audio_policy_configuration.xml b/prebuilt/etc/audio_policy_configuration.xml
+new file mode 100644
+index 0000000..6a04902
+--- /dev/null
++++ b/prebuilt/etc/audio_policy_configuration.xml
+@@ -0,0 +1,77 @@
++<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
++<!-- Motorola RAZR i (smi), Android 10: converted from legacy audio_policy.conf -->
++<audioPolicyConfiguration version="1.0" xmlns:xi="http://www.w3.org/2001/XInclude">
++    <globalConfiguration speaker_drc_enabled="false"/>
++
++    <modules>
++        <module name="primary" halVersion="2.0">
++            <attachedDevices>
++                <item>Earpiece</item>
++                <item>Speaker</item>
++                <item>Built-In Mic</item>
++                <item>Built-In Back Mic</item>
++                <item>Telephony Tx</item>
++                <item>Telephony Rx</item>
++            </attachedDevices>
++            <defaultOutputDevice>Speaker</defaultOutputDevice>
++            <mixPorts>
++                <mixPort name="primary output" role="source" flags="AUDIO_OUTPUT_FLAG_PRIMARY">
++                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
++                             samplingRates="44100" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
++                </mixPort>
++                <mixPort name="voice_tx" role="source">
++                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
++                             samplingRates="8000,16000,44100"
++                             channelMasks="AUDIO_CHANNEL_OUT_STEREO,AUDIO_CHANNEL_OUT_MONO"/>
++                </mixPort>
++                <mixPort name="primary input" role="sink">
++                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
++                             samplingRates="8000,11025,12000,16000,22050,24000,32000,44100,48000"
++                             channelMasks="AUDIO_CHANNEL_IN_MONO,AUDIO_CHANNEL_IN_STEREO"/>
++                </mixPort>
++                <mixPort name="voice_rx" role="sink">
++                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
++                             samplingRates="8000,16000,48000"
++                             channelMasks="AUDIO_CHANNEL_IN_STEREO,AUDIO_CHANNEL_IN_MONO"/>
++                </mixPort>
++            </mixPorts>
++            <devicePorts>
++                <devicePort tagName="Earpiece" type="AUDIO_DEVICE_OUT_EARPIECE" role="sink"/>
++                <devicePort tagName="Speaker" type="AUDIO_DEVICE_OUT_SPEAKER" role="sink"/>
++                <devicePort tagName="Wired Headset" type="AUDIO_DEVICE_OUT_WIRED_HEADSET" role="sink"/>
++                <devicePort tagName="Wired Headphones" type="AUDIO_DEVICE_OUT_WIRED_HEADPHONE" role="sink"/>
++                <devicePort tagName="BT SCO" type="AUDIO_DEVICE_OUT_BLUETOOTH_SCO" role="sink"/>
++                <devicePort tagName="BT SCO Headset" type="AUDIO_DEVICE_OUT_BLUETOOTH_SCO_HEADSET" role="sink"/>
++                <devicePort tagName="BT SCO Car Kit" type="AUDIO_DEVICE_OUT_BLUETOOTH_SCO_CARKIT" role="sink"/>
++                <devicePort tagName="Telephony Tx" type="AUDIO_DEVICE_OUT_TELEPHONY_TX" role="sink"/>
++
++                <devicePort tagName="Built-In Mic" type="AUDIO_DEVICE_IN_BUILTIN_MIC" role="source"/>
++                <devicePort tagName="Built-In Back Mic" type="AUDIO_DEVICE_IN_BACK_MIC" role="source"/>
++                <devicePort tagName="Wired Headset Mic" type="AUDIO_DEVICE_IN_WIRED_HEADSET" role="source"/>
++                <devicePort tagName="BT SCO Headset Mic" type="AUDIO_DEVICE_IN_BLUETOOTH_SCO_HEADSET" role="source"/>
++                <devicePort tagName="Voice Call Mic" type="AUDIO_DEVICE_IN_VOICE_CALL" role="source"/>
++                <devicePort tagName="Telephony Rx" type="AUDIO_DEVICE_IN_TELEPHONY_RX" role="source"/>
++            </devicePorts>
++            <routes>
++                <route type="mix" sink="Earpiece" sources="primary output"/>
++                <route type="mix" sink="Speaker" sources="primary output"/>
++                <route type="mix" sink="Wired Headset" sources="primary output"/>
++                <route type="mix" sink="Wired Headphones" sources="primary output"/>
++                <route type="mix" sink="BT SCO" sources="primary output"/>
++                <route type="mix" sink="BT SCO Headset" sources="primary output"/>
++                <route type="mix" sink="BT SCO Car Kit" sources="primary output"/>
++                <route type="mix" sink="Telephony Tx" sources="voice_tx"/>
++                <route type="mix" sink="primary input"
++                       sources="Built-In Mic,Built-In Back Mic,Wired Headset Mic,BT SCO Headset Mic,Voice Call Mic"/>
++                <route type="mix" sink="voice_rx" sources="Telephony Rx"/>
++            </routes>
++        </module>
++
++        <xi:include href="a2dp_audio_policy_configuration.xml"/>
++        <xi:include href="usb_audio_policy_configuration.xml"/>
++        <xi:include href="r_submix_audio_policy_configuration.xml"/>
++    </modules>
++
++    <xi:include href="audio_policy_volumes.xml"/>
++    <xi:include href="default_volume_tables.xml"/>
++</audioPolicyConfiguration>
+diff --git a/prebuilt/wifi/Android.mk b/prebuilt/wifi/Android.mk
+new file mode 100644
+index 0000000..ac4d1e4
+--- /dev/null
++++ b/prebuilt/wifi/Android.mk
+@@ -0,0 +1,16 @@
++# ownandroid: TI WL128x WLAN-Firmware (aus Original-Firmware 9.8.2I-50) + NVS-Verknuepfungen
++LOCAL_PATH := $(call my-dir)
++
++include $(CLEAR_VARS)
++LOCAL_MODULE := smi_wifi_nvs_links
++LOCAL_MODULE_TAGS := optional
++LOCAL_MODULE_CLASS := FAKE
++LOCAL_MODULE_PATH := $(TARGET_OUT)/etc/firmware/ti-connectivity
++include $(BUILD_SYSTEM)/base_rules.mk
++# Der Treiber laedt wl1271-nvs.bin beim Einschalten von WLAN; die Werks-Kalibrierung
++# (mit MAC-Adresse) liegt in der PDS-Partition, die pdsbackup.sh unter /pds einhaengt.
++$(LOCAL_BUILT_MODULE):
++	$(hide) mkdir -p $(TARGET_OUT)/etc/firmware/ti-connectivity $(dir $@)
++	$(hide) ln -sf /pds/wifi/nvs_map_mac80211.bin $(TARGET_OUT)/etc/firmware/ti-connectivity/wl1271-nvs.bin
++	$(hide) ln -sf /pds/wifi/nvs_map_mac80211.bin $(TARGET_OUT)/etc/firmware/ti-connectivity/wl12xx-fac-nvs.bin
++	$(hide) touch $@
+diff --git a/rootdir/etc/bootlog.sh b/rootdir/etc/bootlog.sh
+new file mode 100644
+index 0000000..8f14299
+--- /dev/null
++++ b/rootdir/etc/bootlog.sh
+@@ -0,0 +1,11 @@
++#!/system/bin/sh
++# ownandroid: Startprotokoll fortlaufend nach /cache sichern (Diagnose)
++mkdir -p /cache/bootlog
++n=$(cat /cache/bootlog/n 2>/dev/null); n=$(( ${n:-0} + 1 )); echo $n > /cache/bootlog/n
++cat /proc/last_kmsg > /cache/bootlog/last_kmsg.$n 2>&1
++while true; do
++  dmesg > /cache/bootlog/dmesg.$n 2>&1
++  logcat -d -b all > /cache/bootlog/logcat.$n 2>&1
++  sync
++  sleep 2
++done
+diff --git a/rootdir/etc/fstab.sc1 b/rootdir/etc/fstab.sc1
+index 72bd135..c47dc2f 100644
+--- a/rootdir/etc/fstab.sc1
++++ b/rootdir/etc/fstab.sc1
+@@ -3,7 +3,7 @@
+ # The filesystem that contains the filesystem checker binary (typically /system) cannot
+ # specify MF_CHECK, and must come before any filesystems that do specify MF_CHECK
+ 
+-/dev/block/mmcblk0p16 /system     ext4    ro,noatime                                                                         wait
++/dev/block/mmcblk0p16 /system     ext4    ro,noatime                                                                         wait,first_stage_mount
+ /dev/block/mmcblk0p14 /cache      f2fs    nosuid,nodev,noatime,inline_xattr						     wait,check
+ /dev/block/mmcblk0p14 /cache      ext4    nosuid,nodev,noatime,barrier=1,data=ordered                                        wait,check
+ /dev/block/mmcblk0p17 /data       f2fs    nosuid,nodev,noatime,inline_xattr						     wait,formattable,check,encryptable=footer
+diff --git a/rootdir/etc/init.common.rc b/rootdir/etc/init.common.rc
+index 3598477..e3065cb 100644
+--- a/rootdir/etc/init.common.rc
++++ b/rootdir/etc/init.common.rc
+@@ -156,6 +156,19 @@ on property:sys.property_forcedshutdown=1
+ 
+ on property:sys.shutdown.requested=0
+     write /sys/devices/virtual/misc/watchdog/shutdown_ongoing 1
++    # ownandroid: wirklich ausschalten, auch mit Ladekabel. Sonst macht der Kernel einen
++    # Kaltstart fuer den Lademodus, den Android 10 hier nicht erkennt -> Handy startet neu.
++    write /sys/module/intel_mid_osip/parameters/force_shutdown_occured 1
++
++on property:sys.shutdown.requested=0userrequested
++    write /sys/devices/virtual/misc/watchdog/shutdown_ongoing 1
++    write /sys/module/intel_mid_osip/parameters/force_shutdown_occured 1
++
++on property:sys.shutdown.requested=0thermal
++    write /sys/module/intel_mid_osip/parameters/force_shutdown_occured 1
++
++on property:sys.shutdown.requested=0battery
++    write /sys/module/intel_mid_osip/parameters/force_shutdown_occured 1
+ 
+ on property:sys.shutdown.requested=1
+     write /sys/devices/virtual/misc/watchdog/reboot_ongoing 1
+diff --git a/rootdir/etc/init.debug.rc b/rootdir/etc/init.debug.rc
+index 7c4957e..facfb5c 100644
+--- a/rootdir/etc/init.debug.rc
++++ b/rootdir/etc/init.debug.rc
+@@ -15,5 +15,5 @@ on post-fs-data
+     mkdir /logs/modemcrash 0775 system system
+ 
+ on ramconsole
+-    powerctl reboot
++    setprop sys.powerctl reboot
+ 
+diff --git a/rootdir/etc/init.ownandroid.rc b/rootdir/etc/init.ownandroid.rc
+new file mode 100644
+index 0000000..3a0a4b3
+--- /dev/null
++++ b/rootdir/etc/init.ownandroid.rc
+@@ -0,0 +1,10 @@
++# ownandroid: Einrichtung nach dem Flashen
++service ownandroid_setup /system/bin/sh /system/bin/ownandroid-setup.sh
++    user root
++    group root
++    seclabel u:r:su:s0
++    oneshot
++    disabled
++
++on property:sys.boot_completed=1
++    start ownandroid_setup
+diff --git a/rootdir/etc/init.recovery.sc1.rc b/rootdir/etc/init.recovery.sc1.rc
+index d0dc044..5c507ca 100644
+--- a/rootdir/etc/init.recovery.sc1.rc
++++ b/rootdir/etc/init.recovery.sc1.rc
+@@ -1,8 +1,18 @@
+ on boot
+-service watchdogd /sbin/watchdogd 60 20
++service watchdogd /system/bin/watchdogd 60 20
+     oneshot
+     seclabel u:r:watchdogd:s0
+ 
+ # Reset the watchdog counter once boot is completed
+ on property:init.svc.recovery=running
+     write /sys/devices/virtual/misc/watchdog/counter "0"
++
++# ownandroid: Diagnose-Dump
++service logdump /system/bin/sh /logdump.sh
++    user root
++    group root
++    oneshot
++    seclabel u:r:recovery:s0
++
++on property:init.svc.recovery=running
++    start logdump
+diff --git a/rootdir/etc/init.sc1.rc b/rootdir/etc/init.sc1.rc
+index 651843c..eef13d7 100644
+--- a/rootdir/etc/init.sc1.rc
++++ b/rootdir/etc/init.sc1.rc
+@@ -58,6 +58,8 @@ on early-fs
+ # /system, /cache, and /pds should be mounted at this point
+ # does not usually run charge-only-mode
+ on post-fs
++    # ownandroid: nach frischem Formatieren existiert /data/misc hier noch nicht
++    mkdir /data/misc 01771 system misc
+     mkdir /data/misc/pds 0700 root root
+     mkdir /cache/misc 0700 root root
+     mkdir /cache/misc/pds 0700
+@@ -157,27 +159,27 @@ on post-fs
+     chown system system /sys/module/intel_soc_pmu/parameters/s0ix
+ 
+     #Permissions for Touch Screen
+-    chown root mot_tcmd /sys/bus/i2c/drivers/atmxt-i2c/0-004a/drv_irq
++    chown root vendor_mot_tcmd /sys/bus/i2c/drivers/atmxt-i2c/0-004a/drv_irq
+     chmod 0660 /sys/bus/i2c/drivers/atmxt-i2c/0-004a/drv_irq
+ 
+     # create pds/public
+     mkdir /pds/public 0775 system shell
+ 
+     # create pds/factory
+-    mkdir /pds/factory 0750 mot_tcmd shell
++    mkdir /pds/factory 0750 vendor_mot_tcmd shell
+ 
+     # create pds/wifi
+-    mkdir /pds/wifi 0750 mot_tcmd shell
++    mkdir /pds/wifi 0750 vendor_mot_tcmd shell
+ 
+     # create pds/bp_nvm
+     mkdir /pds/bp_nvm 0770 radio radio
+ 
+     # create the necessary pds dirs for tpapi with proper permission
+-    mkdir /pds/security 0770  mot_tpapi mot_tpapi
+-    chown mot_tpapi mot_tpapi /pds/security/counter.bin
+-    chown mot_tpapi mot_tpapi /pds/security/system.bin
+-    chown mot_tpapi mot_tpapi /pds/security/storage.bin
+-    chown mot_tpapi mot_tpapi /pds/security/keymaptable.dat
++    mkdir /pds/security 0770  vendor_mot_tpapi vendor_mot_tpapi
++    chown vendor_mot_tpapi vendor_mot_tpapi /pds/security/counter.bin
++    chown vendor_mot_tpapi vendor_mot_tpapi /pds/security/system.bin
++    chown vendor_mot_tpapi vendor_mot_tpapi /pds/security/storage.bin
++    chown vendor_mot_tpapi vendor_mot_tpapi /pds/security/keymaptable.dat
+ 
+     # make modem fuse status readable for everyone
+     chmod 0644 /pds/modem_fuse.fus
+@@ -191,7 +193,7 @@ on post-fs-data
+     chown media_rw media_rw /data/media
+ 
+     # Create directory used by power_supply logger
+-    mkdir /data/power_supply_logger 0755 mot_pwric mot_pwric
++    mkdir /data/power_supply_logger 0755 vendor_mot_pwric vendor_mot_pwric
+ 
+     # KCal permissions
+     chown root system /sys/devices/platform/kcal_ctrl.0/kcal
+@@ -221,11 +223,11 @@ on post-fs-data
+ # may not be run in charge-only-mode
+ on early-boot
+     # create the necessary data dirs for tpapi with proper permission
+-    mkdir /dev/tpapi 2770  mot_tpapi mot_tpapi
+-    mkdir /data/tpapi 2770 mot_tpapi mot_tpapi
+-    mkdir /data/tpapi/etc 2770 mot_tpapi mot_tpapi
+-    mkdir /data/tpapi/etc/tpa 2770 mot_tpapi mot_tpapi
+-    mkdir /data/tpapi/etc/tpa/persistent 2770 mot_tpapi mot_tpapi
++    mkdir /dev/tpapi 2770  vendor_mot_tpapi vendor_mot_tpapi
++    mkdir /data/tpapi 2770 vendor_mot_tpapi vendor_mot_tpapi
++    mkdir /data/tpapi/etc 2770 vendor_mot_tpapi vendor_mot_tpapi
++    mkdir /data/tpapi/etc/tpa 2770 vendor_mot_tpapi vendor_mot_tpapi
++    mkdir /data/tpapi/etc/tpa/persistent 2770 vendor_mot_tpapi vendor_mot_tpapi
+     # create logger folder
+     mkdir /data/logger 0750 log log
+ 
+@@ -241,9 +243,9 @@ on boot
+     chown system system /sys/module/intel_mid_osip/parameters/force_shutdown_occured
+ 
+     chmod 0664 /sys/devices/ipc/msic_battery/charge_enable
+-    chown root mot_tcmd /sys/devices/ipc/msic_adc/mid_gpadc/alloc_channel
+-    chown root mot_tcmd /sys/devices/ipc/msic_adc/mid_gpadc/free_channel
+-    chown root mot_tcmd /sys/devices/ipc/msic_adc/mid_gpadc/sample
++    chown root vendor_mot_tcmd /sys/devices/ipc/msic_adc/mid_gpadc/alloc_channel
++    chown root vendor_mot_tcmd /sys/devices/ipc/msic_adc/mid_gpadc/free_channel
++    chown root vendor_mot_tcmd /sys/devices/ipc/msic_adc/mid_gpadc/sample
+     chmod 220 /sys/devices/ipc/msic_adc/mid_gpadc/alloc_channel
+     chmod 220 /sys/devices/ipc/msic_adc/mid_gpadc/free_channel
+     chmod 664 /sys/devices/ipc/msic_adc/mid_gpadc/sample
+@@ -289,7 +291,7 @@ service akmd8963 /system/bin/akmd8963.sh
+ 
+ service batt_health /system/bin/batt_health.sh
+     class main
+-    group mot_pwric
++    group vendor_mot_pwric
+     oneshot
+     seclabel u:r:batt_health:s0
+ 
+@@ -308,3 +310,13 @@ service drm /system/bin/drmserver
+     user drm
+     group drm system inet drmrpc readproc sdcard_r
+     writepid /dev/cpuset/foreground/tasks
++
++# ownandroid: Diagnose-Startprotokoll
++service bootlog /system/bin/sh /system/bin/bootlog.sh
++    user root
++    group root log
++    oneshot
++    seclabel u:r:su:s0
++
++on post-fs-data
++    start bootlog
+diff --git a/rootdir/etc/init.watchdog.rc b/rootdir/etc/init.watchdog.rc
+index c39f50b..6e97211 100644
+--- a/rootdir/etc/init.watchdog.rc
++++ b/rootdir/etc/init.watchdog.rc
+@@ -1,4 +1,4 @@
+-service watchdogd /sbin/watchdogd 60 20
++service watchdogd /system/bin/watchdogd 60 20
+     class core
+     oneshot
+     user system
+diff --git a/rootdir/etc/init.wifi.rc b/rootdir/etc/init.wifi.rc
+index 7585af0..38ab239 100644
+--- a/rootdir/etc/init.wifi.rc
++++ b/rootdir/etc/init.wifi.rc
+@@ -13,3 +13,4 @@ on post-fs-data
+     mkdir /data/misc/wifi/wpa_supplicant 0770 wifi wifi
+     mkdir /data/vendor/wifi 0770 wifi wifi
+     mkdir /data/vendor/wifi/wpa 0770 wifi wifi
++    mkdir /data/vendor/wifi/wpa/sockets 0770 wifi wifi
+diff --git a/rootdir/etc/init.wifi.vendor.rc b/rootdir/etc/init.wifi.vendor.rc
+index 87976d6..affcf20 100644
+--- a/rootdir/etc/init.wifi.vendor.rc
++++ b/rootdir/etc/init.wifi.vendor.rc
+@@ -19,10 +19,14 @@ service wlan_prov /system/bin/wlan_prov
+     oneshot
+     seclabel u:r:wlan_prov:s0
+ 
+-service wpa_supplicant /system/vendor/bin/hw/wpa_supplicant -Dnl80211 -iwlan0 -c/system/vendor/etc/wifi/wpa_supplicant.conf
++# ownandroid: Android-10-Stil - Framework steuert den Supplicant ueber HIDL
++service wpa_supplicant /system/vendor/bin/hw/wpa_supplicant -O/data/vendor/wifi/wpa/sockets -puse_p2p_group_interface=1 -g@android:wpa_wlan0
++    interface android.hardware.wifi.supplicant@1.0::ISupplicant default
++    interface android.hardware.wifi.supplicant@1.1::ISupplicant default
++    interface android.hardware.wifi.supplicant@1.2::ISupplicant default
+     class main
+     socket wpa_wlan0 dgram 660 wifi wifi
+-    group sysem wifi inet bluetooth
++    group system wifi inet keystore
+     disabled
+     oneshot
+ 
+diff --git a/rootdir/etc/logdump.sh b/rootdir/etc/logdump.sh
+new file mode 100644
+index 0000000..3becacd
+--- /dev/null
++++ b/rootdir/etc/logdump.sh
+@@ -0,0 +1,26 @@
++#!/system/bin/sh
++# ownandroid: Diagnose im Recovery -> Logs als USB-Massenspeicher anbieten
++sleep 15
++L=/tmp/diag.txt
++{
++echo "=== last_kmsg ==="; cat /proc/last_kmsg
++echo "=== dmesg ==="; dmesg
++echo "=== logcat ==="; logcat -d -b all
++echo "=== getprop ==="; getprop
++echo "=== ps ==="; ps -A
++echo "=== dev ==="; ls -lZ /dev/android_adb /dev/usb-ffs 2>&1
++echo "=== usb ==="; cat /sys/class/android_usb/android0/functions /sys/class/android_usb/android0/state
++echo "=== cache bootlog ==="
++mkdir -p /cache; mount -t ext4 /dev/block/mmcblk0p14 /cache 2>/dev/null || mount -t f2fs /dev/block/mmcblk0p14 /cache
++ls -la /cache/bootlog
++for f in /cache/bootlog/*; do echo "##### $f"; tail -c 400000 $f; done
++echo "=== ENDE ==="
++} > $L 2>&1
++dd if=/dev/zero bs=1048576 count=8 >> $L 2>/dev/null
++truncate -s 8388608 $L
++echo 0 > /sys/class/android_usb/android0/enable
++echo mass_storage > /sys/class/android_usb/android0/functions
++cp $L /cache/diag.txt 2>/dev/null; sync; umount /cache
++# ownandroid: Cache-Partition (Startprotokolle) zum Lesen freigeben
++echo /dev/block/mmcblk0p14 > /sys/class/android_usb/android0/f_mass_storage/lun/file
++echo 1 > /sys/class/android_usb/android0/enable
+diff --git a/rootdir/etc/ownandroid-setup.sh b/rootdir/etc/ownandroid-setup.sh
+new file mode 100644
+index 0000000..b98bffc
+--- /dev/null
++++ b/rootdir/etc/ownandroid-setup.sh
+@@ -0,0 +1,20 @@
++#!/system/bin/sh
++# ownandroid: einmalige Einrichtung nach dem Flashen (beim ersten Start mit leeren Daten).
++# Installiert die Apps aus /cache/ownandroid/apps (WebView passt nicht mehr ins System)
++# und setzt die Einstellungen wie One UI.
++M=/data/system/ownandroid_setup_done
++[ -f $M ] && exit 0
++log -t ownandroid "Einrichtung startet"
++for a in /cache/ownandroid/apps/*.apk; do
++    [ -f "$a" ] && pm install -r "$a" 2>&1 | log -t ownandroid
++done
++settings put secure sysui_qs_tiles "wifi,bt,volume_panel,rotation,airplane,flashlight,battery,cell,hotspot,cast,dark,location,dnd,nfc,night"
++settings put secure lock_screen_allow_private_notifications 0
++settings put secure lock_screen_show_notifications 1
++cmd role add-role-holder android.app.role.BROWSER org.lineageos.jelly 2>&1 | log -t ownandroid
++for d in Alarms DCIM Documents Download Movies Music Notifications Pictures Pictures/Screenshots Podcasts Ringtones; do
++    mkdir -p /data/media/0/$d
++done
++chown -R media_rw:media_rw /data/media/0
++touch $M
++log -t ownandroid "Einrichtung fertig"
+diff --git a/rootdir/etc/ueventd.sc1.rc b/rootdir/etc/ueventd.sc1.rc
+index 9f65220..27f66a6 100644
+--- a/rootdir/etc/ueventd.sc1.rc
++++ b/rootdir/etc/ueventd.sc1.rc
+@@ -67,3 +67,4 @@
+ /sys/devices/system/cpu/cpu1/cpufreq scaling_governor 0644 system system
+ /sys/devices/system/cpu/cpu1/cpufreq scaling_max_freq 0664 system system
+ /sys/devices/system/cpu/cpu1/cpufreq scaling_min_freq 0644 system system
++/dev/android_adb          0660   adb        adb
+diff --git a/vendorsetup.sh b/vendorsetup.sh
+deleted file mode 100644
+index 8664d87..0000000
+--- a/vendorsetup.sh
++++ /dev/null
+@@ -1,2 +0,0 @@
+-add_lunch_combo lineage_smi-userdebug
+-add_lunch_combo lineage_smi-eng
+-- 
+2.47.3
+
