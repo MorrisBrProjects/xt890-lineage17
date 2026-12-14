@@ -6,8 +6,8 @@ index 2bbc0d6..8562e14 100644
      }
  
      bool isUidRule = (uidStart != INVALID_UID);
-+    // ownandroid: Kernel 3.0 kennt FRA_UID_RANGE nicht (EINVAL). Root-Regeln ohne UID anlegen,
-+    // andere UID-Bereiche (VPN) auslassen, damit das Netzwerk ueberhaupt entsteht.
++    // ownandroid: kernel 3.0 does not know FRA_UID_RANGE (EINVAL). Create root rules without UID,
++    // skip other UID ranges (VPN) so that the network can be created at all.
 +    if (isUidRule) {
 +        if (uidStart == UID_ROOT && uidEnd == UID_ROOT) {
 +            isUidRule = false;

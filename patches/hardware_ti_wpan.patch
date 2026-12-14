@@ -39,7 +39,7 @@ index c57dd11..75b38dd 100644
 +++ b/ti_st/uim-sysfs/Android.mk
 @@ -1,4 +1,5 @@
 -ifeq ($(TARGET_ARCH),arm)
-+# ownandroid: auch fuer x86 (XT890)
++# ownandroid: also build for x86 (XT890)
 +ifneq (,$(filter arm x86,$(TARGET_ARCH)))
  
  LOCAL_PATH:= $(call my-dir)

@@ -7,8 +7,8 @@ index 500014e..1d309e7 100644
  		},
  		"atom": []string{
 -			"-march=atom",
-+			// ownandroid/XT890: clang 9 bricht mit -march=atom ab ("ran out of registers").
-+			// Gleicher Befehlssatz wie Bonnell/Saltwell (SSE3+SSSE3+MOVBE), ohne Atom-Scheduling.
++			// ownandroid/XT890: clang 9 fails with -march=atom ("ran out of registers").
++			// Same instruction set as Bonnell/Saltwell (SSE3+SSSE3+MOVBE), without Atom scheduling.
 +			"-march=prescott",
 +			"-mtune=generic",
 +			"-mssse3",

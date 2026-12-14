@@ -6,8 +6,8 @@ index 248d8a1..60a4478 100644
          } else {
              textureRedSupport =
                      version >= GR_GL_VER(3, 0) || ctxInfo.hasExtension("GL_EXT_texture_rg");
-+            // ownandroid: PowerVR SGX54x laedt R8-Teilbereiche fehlerhaft hoch
-+            // (zerstueckelte Schrift im Glyphen-Atlas). Dann lieber Alpha8 nutzen.
++            // ownandroid: PowerVR SGX54x uploads R8 sub-rectangles incorrectly
++            // (garbled text in the glyph atlas). Use Alpha8 instead.
 +            if (kPowerVR54x_GrGLRenderer == ctxInfo.renderer()) {
 +                textureRedSupport = false;
 +            }

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Packt ramdisk/ + bzImage im Intel-Medfield-Format (cmdline | Groessen | bootstub | kernel | ramdisk)
+# Packs ramdisk/ + bzImage in the Intel Medfield format (cmdline | sizes | bootstub | kernel | ramdisk)
 set -euo pipefail
 cd "$(dirname "$0")"
 out=${1:-boot_root.img}

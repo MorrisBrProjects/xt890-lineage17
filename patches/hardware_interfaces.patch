@@ -7,7 +7,7 @@ index 51f87f5..13a6827 100644
  
  Power::~Power() {
 -    delete(mModule);
-+    // ownandroid: mModule zeigt auf HAL_MODULE_INFO_SYM (statisch) - nicht freigeben
++    // ownandroid: mModule points to HAL_MODULE_INFO_SYM (static) - do not free it
 +    mModule = nullptr;
  }
  

@@ -1,18 +1,18 @@
-From 4a216840dd155666db52e5620691b3ee7f8d394d Mon Sep 17 00:00:00 2001
+From a621a214a2d35d8bd3dd11ac0d8fec5db0176a04 Mon Sep 17 00:00:00 2001
 From: ownandroid <ownandroid@localhost>
 Date: Mon, 14 Dec 2026 00:50:53 +0100
-Subject: [PATCH] XT890: LineageOS 17.1 boot fixes (ownandroid)
+Subject: [PATCH] XT890: LineageOS 17.1 boot fixes
 
 ---
  AndroidProducts.mk                          |   4 +
  BoardConfig.mk                              |  24 +++-
  OptAtom.mk                                  |  46 +------
  config.fs                                   |  26 ++++
- device.mk                                   |  76 ++++++++++--
+ device.mk                                   |  64 ++++++++--
  include/hardware/gralloc.h                  | 127 +++++++++++---------
  include/private/android_filesystem_config.h |  24 ++--
  include/tinyalsa/asoundlib.h                |  27 ++++-
- lineage_smi.mk                              |   8 +-
+ lineage_smi.mk                              |   5 +-
  manifest.xml                                |  13 +-
  modules/camerawrapper/Android.mk            |   7 +-
  modules/camerawrapper/CameraWrapper.cpp     |  18 ++-
@@ -26,25 +26,21 @@ Subject: [PATCH] XT890: LineageOS 17.1 boot fixes (ownandroid)
  rootdir/etc/fstab.sc1                       |   2 +-
  rootdir/etc/init.common.rc                  |  13 ++
  rootdir/etc/init.debug.rc                   |   2 +-
- rootdir/etc/init.ownandroid.rc              |  10 ++
  rootdir/etc/init.recovery.sc1.rc            |  12 +-
  rootdir/etc/init.sc1.rc                     |  48 +++++---
  rootdir/etc/init.watchdog.rc                |   2 +-
  rootdir/etc/init.wifi.rc                    |   1 +
  rootdir/etc/init.wifi.vendor.rc             |   8 +-
  rootdir/etc/logdump.sh                      |  26 ++++
- rootdir/etc/ownandroid-setup.sh             |  20 +++
  rootdir/etc/ueventd.sc1.rc                  |   1 +
  vendorsetup.sh                              |   2 -
- 32 files changed, 495 insertions(+), 173 deletions(-)
+ 30 files changed, 450 insertions(+), 173 deletions(-)
  create mode 100644 config.fs
  create mode 100644 packages/Android.mk
  create mode 100644 prebuilt/etc/audio_policy_configuration.xml
  create mode 100644 prebuilt/wifi/Android.mk
  create mode 100644 rootdir/etc/bootlog.sh
- create mode 100644 rootdir/etc/init.ownandroid.rc
  create mode 100644 rootdir/etc/logdump.sh
- create mode 100644 rootdir/etc/ownandroid-setup.sh
  delete mode 100644 vendorsetup.sh
 
 diff --git a/AndroidProducts.mk b/AndroidProducts.mk
@@ -60,7 +56,7 @@ index 33120c9..773ef17 100644
 +    lineage_smi-userdebug \
 +    lineage_smi-eng
 diff --git a/BoardConfig.mk b/BoardConfig.mk
-index 1af6073..57f7cdb 100644
+index 1af6073..0b8e189 100644
 --- a/BoardConfig.mk
 +++ b/BoardConfig.mk
 @@ -89,10 +89,11 @@ TARGET_RUNNING_WITHOUT_SYNC_FRAMEWORK := true
@@ -96,10 +92,10 @@ index 1af6073..57f7cdb 100644
 +USE_XML_AUDIO_POLICY_CONF := 1
 +TARGET_FS_CONFIG_GEN := $(LOCAL_PATH)/config.fs
 +
-+# ownandroid: System-as-root -> / ist schreibgeschuetzt; Einhaengepunkt fuer PDS-Werksdaten (WLAN-NVS)
++# ownandroid: system-as-root -> / is read-only; mount point for PDS factory data (WLAN NVS)
 +BOARD_ROOT_EXTRA_FOLDERS := pds
 diff --git a/OptAtom.mk b/OptAtom.mk
-index 3327d92..2af8563 100644
+index 3327d92..6136265 100644
 --- a/OptAtom.mk
 +++ b/OptAtom.mk
 @@ -6,50 +6,10 @@ ARCH_X86_HAVE_SSE3  := true
@@ -138,8 +134,8 @@ index 3327d92..2af8563 100644
 -                        -ftree-loop-distribution \
 -                        -foptimize-register-move \
 -                        -fgraphite-identity \
-+# Android 10: globale GCC-Optimierungsflags entfernt (fast-math/LTO/omit-frame-pointer
-+# brechen clang-Builds auf x86-32 und verfaelschen Gleitkomma). Atom-Tuning kommt ueber
++# Android 10: removed global GCC optimization flags (fast-math/LTO/omit-frame-pointer
++# break clang builds on x86-32 and corrupt floating point). Atom tuning comes from
 +# TARGET_ARCH_VARIANT := atom.
  
 -# The following are very specific to our Atom
@@ -189,7 +185,7 @@ index 0000000..cb6d5b8
 +[AID_VENDOR_MOT_DLNA]
 +value: 2911
 diff --git a/device.mk b/device.mk
-index 40f3efc..2e3314f 100644
+index 40f3efc..7150de3 100644
 --- a/device.mk
 +++ b/device.mk
 @@ -70,8 +70,8 @@ PRODUCT_PACKAGES += \
@@ -219,7 +215,7 @@ index 40f3efc..2e3314f 100644
 -# libwsbm
 +endif
 +
-+# ownandroid: hwcomposer.smi braucht libwsbm + libva (auch ohne HW-Video)
++# ownandroid: hwcomposer.smi needs libwsbm + libva (even without HW video)
  PRODUCT_PACKAGES += \
 -    libwsbm
 +    libwsbm \
@@ -264,38 +260,33 @@ index 40f3efc..2e3314f 100644
      $(LOCAL_PATH)/prebuilt/etc/media_profiles.xml:system/etc/media_profiles.xml \
      $(LOCAL_PATH)/prebuilt/etc/media_codecs.xml:system/etc/media_codecs.xml \
      $(LOCAL_PATH)/prebuilt/etc/wrs_omxil_components.list:system/etc/wrs_omxil_components.list \
-@@ -390,7 +397,52 @@ PRODUCT_PACKAGES += \
+@@ -390,7 +397,40 @@ PRODUCT_PACKAGES += \
      RazrIChargeCurrent
  
  # Nfc
 -$(call inherit-product, $(LOCAL_PATH)/modules/nfc/nfc.mk)
-+# TODO Android 10: alter pn544-Stack (libnfc) fehlt, spaeter portieren
++# TODO Android 10: old pn544 stack (libnfc) is missing, port later
 +# $(call inherit-product, $(LOCAL_PATH)/modules/nfc/nfc.mk)
  
  # Shared Transport (BLUETOOTH,FM,GPS)
  $(call inherit-product-if-exists, hardware/ti/wpan/ti-wpan-products.mk)
 +
-+# TODO ownandroid: NUR fuer die Portierungsphase - ADB ohne Bestaetigung, vor Alltagsnutzung entfernen!
-+PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
-+    ro.adb.secure=0 \
-+    persist.sys.usb.config=mtp,adb
 +
-+
-+# ownandroid: Diagnose im Recovery
++# ownandroid: diagnostics in recovery
 +PRODUCT_COPY_FILES += \
 +    $(LOCAL_PATH)/rootdir/etc/logdump.sh:$(TARGET_COPY_OUT_RECOVERY)/root/logdump.sh
 +PRODUCT_COPY_FILES += \
 +    $(LOCAL_PATH)/rootdir/etc/bootlog.sh:$(TARGET_COPY_OUT_SYSTEM)/bin/bootlog.sh
 +
-+# ownandroid: TI Shared-Transport-Lader (Bluetooth/FM/GPS ueber WL128x)
++# ownandroid: TI shared transport loader (Bluetooth/FM/GPS via WL128x)
 +PRODUCT_PACKAGES += \
 +    uim-sysfs
 +
-+# ownandroid: Codec2 braucht ION (Kernel 3.0 hat keins) -> nur OMX-Codecs verwenden
++# ownandroid: Codec2 needs ION (kernel 3.0 has none) -> use OMX codecs only
 +PRODUCT_PROPERTY_OVERRIDES += \
 +    debug.stagefright.ccodec=0
 +
-+# ownandroid: WLAN-/FM-Firmware aus der Original-Firmware (die CM-Pakete dafuer fehlen)
++# ownandroid: WLAN/FM firmware from the stock firmware (extract it yourself, see README)
 +PRODUCT_COPY_FILES += \
 +    $(LOCAL_PATH)/prebuilt/wifi/wl128x-fw-4-sr.bin:$(TARGET_COPY_OUT_SYSTEM)/etc/firmware/ti-connectivity/wl128x-fw-4-sr.bin \
 +    $(LOCAL_PATH)/prebuilt/wifi/wl128x-fw-4-mr.bin:$(TARGET_COPY_OUT_SYSTEM)/etc/firmware/ti-connectivity/wl128x-fw-4-mr.bin \
@@ -305,19 +296,12 @@ index 40f3efc..2e3314f 100644
 +    $(LOCAL_PATH)/prebuilt/wifi/wl1271-nvs.bin:$(TARGET_COPY_OUT_SYSTEM)/etc/wifi/wl1271-nvs.bin \
 +    $(LOCAL_PATH)/prebuilt/wifi/TQS.ini:$(TARGET_COPY_OUT_SYSTEM)/etc/wifi/TQS.ini
 +
-+# ownandroid: kein Hersteller-WLAN-HAL (TI wl12xx hat keinen) -> Android 10 nutzt nur wificond + Supplicant
++# ownandroid: no vendor WLAN HAL (TI wl12xx has none) -> Android 10 uses only wificond + supplicant
 +
-+# ownandroid: Kamera-Blob braucht diese Original-Bibliothek (ABI-genau, aus 9.8.2I-50)
++# ownandroid: the camera blob needs this stock library (exact ABI, from 9.8.2I-50)
 +PRODUCT_COPY_FILES += \
 +    $(LOCAL_PATH)/prebuilt/camera/libintelmetadatabuffer.so:$(TARGET_COPY_OUT_SYSTEM)/lib/libintelmetadatabuffer.so
 +
-+# ownandroid: Standard-Zeitzone
-+PRODUCT_PROPERTY_OVERRIDES += persist.sys.timezone=Europe/Berlin
-+
-+# ownandroid: Einrichtung nach dem Flashen
-+PRODUCT_COPY_FILES += \
-+    $(LOCAL_PATH)/rootdir/etc/ownandroid-setup.sh:$(TARGET_COPY_OUT_SYSTEM)/bin/ownandroid-setup.sh \
-+    $(LOCAL_PATH)/rootdir/etc/init.ownandroid.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/ownandroid.rc
 diff --git a/include/hardware/gralloc.h b/include/hardware/gralloc.h
 index 09ecd52..20e3231 100644
 --- a/include/hardware/gralloc.h
@@ -581,7 +565,7 @@ index 8ce5640..dc66407 100644
  
  #define AID_USER 100000        /* TODO: switch users over to AID_USER_OFFSET */
 diff --git a/include/tinyalsa/asoundlib.h b/include/tinyalsa/asoundlib.h
-index 048c54c..bfadd77 100644
+index 048c54c..c046831 100644
 --- a/include/tinyalsa/asoundlib.h
 +++ b/include/tinyalsa/asoundlib.h
 @@ -68,6 +68,9 @@ struct pcm;
@@ -654,7 +638,7 @@ index 048c54c..bfadd77 100644
 +int mixer_wait_event(struct mixer *mixer, int timeout);
 +int mixer_consume_event(struct mixer *mixer);
 +
-+/* Motorola smi: von libshim_audio bereitgestellt (alte Intel-Blobs erwarten sie) */
++/* Motorola smi: provided by libshim_audio (old Intel blobs expect it) */
 +struct mixer_ctl *mixer_get_ctl_by_name_and_index(struct mixer *mixer,
 +                                                  const char *name,
 +                                                  unsigned int index);
@@ -663,16 +647,10 @@ index 048c54c..bfadd77 100644
  }  /* extern "C" */
  #endif
 diff --git a/lineage_smi.mk b/lineage_smi.mk
-index 39b67e9..85b5de2 100644
+index 39b67e9..1a15443 100644
 --- a/lineage_smi.mk
 +++ b/lineage_smi.mk
-@@ -22,11 +22,17 @@
- # lines, full and maserati, hence its name.
- #
- 
-+# TODO ownandroid: NUR Portierungsphase - ADB ohne Schluessel-Bestaetigung. Vor Alltagsnutzung entfernen!
-+WITH_ADB_INSECURE := true
-+
+@@ -25,8 +25,11 @@
  # Inherit from those products. Most specific first.
  $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base_telephony.mk)
  
@@ -747,7 +725,7 @@ index df6c446..3801dd9 100644
      android.hardware.graphics.bufferqueue@1.0
  
 diff --git a/modules/camerawrapper/CameraWrapper.cpp b/modules/camerawrapper/CameraWrapper.cpp
-index 34bdae8..1ee83ca 100644
+index 34bdae8..20f0507 100644
 --- a/modules/camerawrapper/CameraWrapper.cpp
 +++ b/modules/camerawrapper/CameraWrapper.cpp
 @@ -35,7 +35,21 @@
@@ -757,9 +735,9 @@ index 34bdae8..1ee83ca 100644
 -extern "C" void android_set_application_target_sdk_version(uint32_t target);
 +#include <dlfcn.h>
 +
-+// Android 10: android_set_application_target_sdk_version liegt jetzt in libdl_android
-+// (nur fuer APEX exportiert). Zur Laufzeit holen, damit die alten Kamera-Blobs mit
-+// Target-SDK K geladen werden.
++// Android 10: android_set_application_target_sdk_version now lives in libdl_android
++// (exported for APEX only). Resolve it at runtime so the old camera blobs are loaded with
++// target SDK K.
 +static void set_target_sdk_k() {
 +    typedef void (*set_sdk_t)(uint32_t);
 +    void* h = dlopen("libdl_android.so", RTLD_NOW);
@@ -767,7 +745,7 @@ index 34bdae8..1ee83ca 100644
 +    if (fn != nullptr) {
 +        fn(__ANDROID_API_K__);
 +    } else {
-+        ALOGE("android_set_application_target_sdk_version nicht gefunden: %s", dlerror());
++        ALOGE("android_set_application_target_sdk_version not found: %s", dlerror());
 +    }
 +}
  
@@ -937,11 +915,11 @@ index 0000000..6a04902
 +</audioPolicyConfiguration>
 diff --git a/prebuilt/wifi/Android.mk b/prebuilt/wifi/Android.mk
 new file mode 100644
-index 0000000..ac4d1e4
+index 0000000..8402295
 --- /dev/null
 +++ b/prebuilt/wifi/Android.mk
 @@ -0,0 +1,16 @@
-+# ownandroid: TI WL128x WLAN-Firmware (aus Original-Firmware 9.8.2I-50) + NVS-Verknuepfungen
++# ownandroid: TI WL128x WLAN firmware (from stock firmware 9.8.2I-50) + NVS links
 +LOCAL_PATH := $(call my-dir)
 +
 +include $(CLEAR_VARS)
@@ -950,8 +928,8 @@ index 0000000..ac4d1e4
 +LOCAL_MODULE_CLASS := FAKE
 +LOCAL_MODULE_PATH := $(TARGET_OUT)/etc/firmware/ti-connectivity
 +include $(BUILD_SYSTEM)/base_rules.mk
-+# Der Treiber laedt wl1271-nvs.bin beim Einschalten von WLAN; die Werks-Kalibrierung
-+# (mit MAC-Adresse) liegt in der PDS-Partition, die pdsbackup.sh unter /pds einhaengt.
++# The driver loads wl1271-nvs.bin when WLAN is turned on; the factory calibration
++# (with MAC address) is in the PDS partition, which pdsbackup.sh mounts at /pds.
 +$(LOCAL_BUILT_MODULE):
 +	$(hide) mkdir -p $(TARGET_OUT)/etc/firmware/ti-connectivity $(dir $@)
 +	$(hide) ln -sf /pds/wifi/nvs_map_mac80211.bin $(TARGET_OUT)/etc/firmware/ti-connectivity/wl1271-nvs.bin
@@ -959,12 +937,12 @@ index 0000000..ac4d1e4
 +	$(hide) touch $@
 diff --git a/rootdir/etc/bootlog.sh b/rootdir/etc/bootlog.sh
 new file mode 100644
-index 0000000..8f14299
+index 0000000..509357a
 --- /dev/null
 +++ b/rootdir/etc/bootlog.sh
 @@ -0,0 +1,11 @@
 +#!/system/bin/sh
-+# ownandroid: Startprotokoll fortlaufend nach /cache sichern (Diagnose)
++# ownandroid: continuously save the boot log to /cache (diagnostics)
 +mkdir -p /cache/bootlog
 +n=$(cat /cache/bootlog/n 2>/dev/null); n=$(( ${n:-0} + 1 )); echo $n > /cache/bootlog/n
 +cat /proc/last_kmsg > /cache/bootlog/last_kmsg.$n 2>&1
@@ -988,15 +966,15 @@ index 72bd135..c47dc2f 100644
  /dev/block/mmcblk0p14 /cache      ext4    nosuid,nodev,noatime,barrier=1,data=ordered                                        wait,check
  /dev/block/mmcblk0p17 /data       f2fs    nosuid,nodev,noatime,inline_xattr						     wait,formattable,check,encryptable=footer
 diff --git a/rootdir/etc/init.common.rc b/rootdir/etc/init.common.rc
-index 3598477..e3065cb 100644
+index 3598477..51c3ae4 100644
 --- a/rootdir/etc/init.common.rc
 +++ b/rootdir/etc/init.common.rc
 @@ -156,6 +156,19 @@ on property:sys.property_forcedshutdown=1
  
  on property:sys.shutdown.requested=0
      write /sys/devices/virtual/misc/watchdog/shutdown_ongoing 1
-+    # ownandroid: wirklich ausschalten, auch mit Ladekabel. Sonst macht der Kernel einen
-+    # Kaltstart fuer den Lademodus, den Android 10 hier nicht erkennt -> Handy startet neu.
++    # ownandroid: really power off, even with a charger attached. Otherwise the kernel does a
++    # cold boot into charger mode, which Android 10 does not detect here -> phone reboots.
 +    write /sys/module/intel_mid_osip/parameters/force_shutdown_occured 1
 +
 +on property:sys.shutdown.requested=0userrequested
@@ -1022,24 +1000,8 @@ index 7c4957e..facfb5c 100644
 -    powerctl reboot
 +    setprop sys.powerctl reboot
  
-diff --git a/rootdir/etc/init.ownandroid.rc b/rootdir/etc/init.ownandroid.rc
-new file mode 100644
-index 0000000..3a0a4b3
---- /dev/null
-+++ b/rootdir/etc/init.ownandroid.rc
-@@ -0,0 +1,10 @@
-+# ownandroid: Einrichtung nach dem Flashen
-+service ownandroid_setup /system/bin/sh /system/bin/ownandroid-setup.sh
-+    user root
-+    group root
-+    seclabel u:r:su:s0
-+    oneshot
-+    disabled
-+
-+on property:sys.boot_completed=1
-+    start ownandroid_setup
 diff --git a/rootdir/etc/init.recovery.sc1.rc b/rootdir/etc/init.recovery.sc1.rc
-index d0dc044..5c507ca 100644
+index d0dc044..6bd6808 100644
 --- a/rootdir/etc/init.recovery.sc1.rc
 +++ b/rootdir/etc/init.recovery.sc1.rc
 @@ -1,8 +1,18 @@
@@ -1053,7 +1015,7 @@ index d0dc044..5c507ca 100644
  on property:init.svc.recovery=running
      write /sys/devices/virtual/misc/watchdog/counter "0"
 +
-+# ownandroid: Diagnose-Dump
++# ownandroid: diagnostics dump
 +service logdump /system/bin/sh /logdump.sh
 +    user root
 +    group root
@@ -1063,14 +1025,14 @@ index d0dc044..5c507ca 100644
 +on property:init.svc.recovery=running
 +    start logdump
 diff --git a/rootdir/etc/init.sc1.rc b/rootdir/etc/init.sc1.rc
-index 651843c..eef13d7 100644
+index 651843c..87af7df 100644
 --- a/rootdir/etc/init.sc1.rc
 +++ b/rootdir/etc/init.sc1.rc
 @@ -58,6 +58,8 @@ on early-fs
  # /system, /cache, and /pds should be mounted at this point
  # does not usually run charge-only-mode
  on post-fs
-+    # ownandroid: nach frischem Formatieren existiert /data/misc hier noch nicht
++    # ownandroid: after a fresh format /data/misc does not exist yet at this point
 +    mkdir /data/misc 01771 system misc
      mkdir /data/misc/pds 0700 root root
      mkdir /cache/misc 0700 root root
@@ -1164,7 +1126,7 @@ index 651843c..eef13d7 100644
      group drm system inet drmrpc readproc sdcard_r
      writepid /dev/cpuset/foreground/tasks
 +
-+# ownandroid: Diagnose-Startprotokoll
++# ownandroid: diagnostics boot log
 +service bootlog /system/bin/sh /system/bin/bootlog.sh
 +    user root
 +    group root log
@@ -1193,7 +1155,7 @@ index 7585af0..38ab239 100644
      mkdir /data/vendor/wifi/wpa 0770 wifi wifi
 +    mkdir /data/vendor/wifi/wpa/sockets 0770 wifi wifi
 diff --git a/rootdir/etc/init.wifi.vendor.rc b/rootdir/etc/init.wifi.vendor.rc
-index 87976d6..affcf20 100644
+index 87976d6..87a780d 100644
 --- a/rootdir/etc/init.wifi.vendor.rc
 +++ b/rootdir/etc/init.wifi.vendor.rc
 @@ -19,10 +19,14 @@ service wlan_prov /system/bin/wlan_prov
@@ -1201,7 +1163,7 @@ index 87976d6..affcf20 100644
      seclabel u:r:wlan_prov:s0
  
 -service wpa_supplicant /system/vendor/bin/hw/wpa_supplicant -Dnl80211 -iwlan0 -c/system/vendor/etc/wifi/wpa_supplicant.conf
-+# ownandroid: Android-10-Stil - Framework steuert den Supplicant ueber HIDL
++# ownandroid: Android 10 style - the framework controls the supplicant via HIDL
 +service wpa_supplicant /system/vendor/bin/hw/wpa_supplicant -O/data/vendor/wifi/wpa/sockets -puse_p2p_group_interface=1 -g@android:wpa_wlan0
 +    interface android.hardware.wifi.supplicant@1.0::ISupplicant default
 +    interface android.hardware.wifi.supplicant@1.1::ISupplicant default
@@ -1215,12 +1177,12 @@ index 87976d6..affcf20 100644
  
 diff --git a/rootdir/etc/logdump.sh b/rootdir/etc/logdump.sh
 new file mode 100644
-index 0000000..3becacd
+index 0000000..eb00784
 --- /dev/null
 +++ b/rootdir/etc/logdump.sh
 @@ -0,0 +1,26 @@
 +#!/system/bin/sh
-+# ownandroid: Diagnose im Recovery -> Logs als USB-Massenspeicher anbieten
++# ownandroid: diagnostics in recovery -> expose logs as USB mass storage
 +sleep 15
 +L=/tmp/diag.txt
 +{
@@ -1242,35 +1204,9 @@ index 0000000..3becacd
 +echo 0 > /sys/class/android_usb/android0/enable
 +echo mass_storage > /sys/class/android_usb/android0/functions
 +cp $L /cache/diag.txt 2>/dev/null; sync; umount /cache
-+# ownandroid: Cache-Partition (Startprotokolle) zum Lesen freigeben
++# ownandroid: expose the cache partition (boot logs) for reading
 +echo /dev/block/mmcblk0p14 > /sys/class/android_usb/android0/f_mass_storage/lun/file
 +echo 1 > /sys/class/android_usb/android0/enable
-diff --git a/rootdir/etc/ownandroid-setup.sh b/rootdir/etc/ownandroid-setup.sh
-new file mode 100644
-index 0000000..b98bffc
---- /dev/null
-+++ b/rootdir/etc/ownandroid-setup.sh
-@@ -0,0 +1,20 @@
-+#!/system/bin/sh
-+# ownandroid: einmalige Einrichtung nach dem Flashen (beim ersten Start mit leeren Daten).
-+# Installiert die Apps aus /cache/ownandroid/apps (WebView passt nicht mehr ins System)
-+# und setzt die Einstellungen wie One UI.
-+M=/data/system/ownandroid_setup_done
-+[ -f $M ] && exit 0
-+log -t ownandroid "Einrichtung startet"
-+for a in /cache/ownandroid/apps/*.apk; do
-+    [ -f "$a" ] && pm install -r "$a" 2>&1 | log -t ownandroid
-+done
-+settings put secure sysui_qs_tiles "wifi,bt,volume_panel,rotation,airplane,flashlight,battery,cell,hotspot,cast,dark,location,dnd,nfc,night"
-+settings put secure lock_screen_allow_private_notifications 0
-+settings put secure lock_screen_show_notifications 1
-+cmd role add-role-holder android.app.role.BROWSER org.lineageos.jelly 2>&1 | log -t ownandroid
-+for d in Alarms DCIM Documents Download Movies Music Notifications Pictures Pictures/Screenshots Podcasts Ringtones; do
-+    mkdir -p /data/media/0/$d
-+done
-+chown -R media_rw:media_rw /data/media/0
-+touch $M
-+log -t ownandroid "Einrichtung fertig"
 diff --git a/rootdir/etc/ueventd.sc1.rc b/rootdir/etc/ueventd.sc1.rc
 index 9f65220..27f66a6 100644
 --- a/rootdir/etc/ueventd.sc1.rc

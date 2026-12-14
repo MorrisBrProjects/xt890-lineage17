@@ -7,7 +7,7 @@ index 3b594b3..8bee50b 100644
      arg.req.page_alignment = alignment / pageSize;
      arg.req.user_address = (unsigned long)user_ptr;
 -    arg.req.fd = fd;
-+    (void)fd; /* ownandroid: Kernel 3.0 (XT890) kennt req.fd nicht */
++    (void)fd; /* ownandroid: kernel 3.0 (XT890) has no req.fd */
  
      DRMRESTARTCOMMANDWRITEREAD(pool->fd, ttmPool->devOffset + TTM_PL_CREATE_UB,
  			       arg, ret);

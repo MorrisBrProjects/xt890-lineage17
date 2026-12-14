@@ -16,10 +16,10 @@ index ad75aa7..ec49138 100644
  
    ssize_t rc = process_vm_readv(getpid(), &dst_iov, 1, src_iovs, iovecs_used, 0);
 +  if (rc == -1 && errno == ENOSYS) {
-+    // ownandroid/XT890: Kernel 3.0 hat kein process_vm_readv (erst ab 3.2). Ohne diesen
-+    // Ersatz meldet SafeCopy "nichts lesbar" und ART kann keine NullPointerException aus
-+    // kompiliertem Code erzeugen (App stuerzt mit SIGSEGV ab). Ersatz: ueber eine Pipe lesen -
-+    // write() liefert EFAULT statt abzustuerzen, wenn die Quelle nicht lesbar ist.
++    // ownandroid/XT890: kernel 3.0 has no process_vm_readv (added in 3.2). Without this
++    // fallback SafeCopy reports "nothing readable" and ART cannot raise a NullPointerException from
++    // compiled code (the app crashes with SIGSEGV). Fallback: read through a pipe -
++    // write() returns EFAULT instead of crashing when the source is not readable.
 +    int saved_errno = errno;
 +    int fds[2];
 +    if (pipe2(fds, O_CLOEXEC) != 0) {
@@ -59,8 +59,8 @@ index a6aefc4..ea5a4c1 100644
  
    std::string error_msg;
 -  if (!InitializeMappings(/* rwx_memory_allowed= */ !is_system_server, is_zygote, &error_msg)) {
-+  // ownandroid/XT890: Kernel 3.0 hat kein memfd_create -> auch system_server braucht den
-+  // Single-View-Fallback (RWX-Umschaltung), sonst schreibt der JIT in RX-Seiten (SIGSEGV).
++  // ownandroid/XT890: kernel 3.0 has no memfd_create -> system_server also needs the
++  // single-view fallback (RWX toggling), otherwise the JIT writes to RX pages (SIGSEGV).
 +  (void)is_system_server;
 +  if (!InitializeMappings(/* rwx_memory_allowed= */ true, is_zygote, &error_msg)) {
      LOG(WARNING) << "Could not reset JIT state after zygote fork: " << error_msg;

@@ -6,7 +6,7 @@ index a3dbeeac..4bde63b4 100644
  
  // We render 12 or 24 hour time.
  void BootAnimation::drawClock(const Font& font, const int xPos, const int yPos) {
-+    // ownandroid: statt der Uhrzeit den Startfortschritt in Prozent anzeigen
++    // ownandroid: show boot progress in percent instead of the clock
 +    if (property_get_bool("ro.ownandroid.bootanim_percent", true)) {
 +        static const nsecs_t kStart = systemTime();
 +        // Ein Start dauert auf dem XT890 etwa 45 s; bis zum Ende hoechstens 99 %.
@@ -41,8 +41,8 @@ index 65f784db..7868af5b 100644
           no longer needs to be mapped to gids and break grant propagation. -->
 -    <permission name="android.permission.READ_EXTERNAL_STORAGE" />
 -    <permission name="android.permission.WRITE_EXTERNAL_STORAGE" />
-+    <!-- ownandroid: Kernel-3.0-sdcardfs kennt die Laufzeit-Ansichten von Android 10 nicht;
-+         Speicherrechte deshalb wie frueher ueber die Gruppen sdcard_r / sdcard_rw -->
++    <!-- ownandroid: the kernel 3.0 sdcardfs does not support Android 10 runtime views;
++         grant storage access the old way via the groups sdcard_r / sdcard_rw -->
 +    <permission name="android.permission.READ_EXTERNAL_STORAGE" >
 +        <group gid="sdcard_r" />
 +    </permission>
@@ -62,9 +62,9 @@ index 9bb6031b..dad00d38 100644
  
      SkBitmap bitmap = makeHwCompatible(format, sourceBitmap);
 +
-+    // ownandroid/XT890: Der PowerVR-SGX540-Treiber (DDK 1.12) ignoriert beim glTexSubImage2D
++    // ownandroid/XT890: the PowerVR SGX540 driver (DDK 1.12) ignores in glTexSubImage2D
 +    // auf eine EGLImage-Textur den Stride des Gralloc-Puffers -> jede Zeile verrutscht
-+    // (schraeg gestreifte Icons). Darum Pixel per CPU zeilenweise mit dem echten Stride kopieren.
++    // (diagonally striped icons). So copy pixels row by row on the CPU using the real stride.
 +    if (usingGL) {
 +        sp<GraphicBuffer> cpuBuffer = new GraphicBuffer(
 +                static_cast<uint32_t>(bitmap.width()), static_cast<uint32_t>(bitmap.height()),
@@ -88,7 +88,7 @@ index 9bb6031b..dad00d38 100644
 +                return Bitmap::createFrom(cpuBuffer, bitmap.colorType(), bitmap.refColorSpace(),
 +                                          bitmap.alphaType(), Bitmap::computePalette(bitmap));
 +            }
-+            ALOGW("ownandroid: CPU-Lock des Hardware-Bitmaps fehlgeschlagen, nutze GL-Upload");
++            ALOGW("ownandroid: CPU lock of hardware bitmap failed, using GL upload");
 +        }
 +    }
 +
@@ -104,11 +104,11 @@ index fa3405fa..f448e244 100644
      @Override
      public Engine onCreateEngine() {
 -        return new GLEngine(this);
-+        // ownandroid: Die PowerVR-SGX540 rendert den GL-Hintergrund nicht; per Canvas zeichnen.
++        // ownandroid: the PowerVR SGX540 does not render the GL wallpaper; draw it with a Canvas.
 +        return new CanvasEngine();
 +    }
 +
-+    /** ownandroid: einfacher Canvas-Hintergrund, Bild mittig zugeschnitten. */
++    /** ownandroid: simple Canvas wallpaper, image center-cropped. */
 +    class CanvasEngine extends Engine {
 +        private android.graphics.Bitmap mBitmap;
 +        private final android.graphics.Paint mPaint =
@@ -143,7 +143,7 @@ index fa3405fa..f448e244 100644
 +                    mBitmap = wm.getBitmap();
 +                    wm.forgetLoadedWallpaper();
 +                } catch (RuntimeException e) {
-+                    Log.w(TAG, "Hintergrund nicht ladbar", e);
++                    Log.w(TAG, "Cannot load wallpaper", e);
 +                }
 +            }
 +            android.graphics.Canvas c = null;
@@ -175,7 +175,7 @@ index 75dc3972..5ccbf856 100644
          }
  
          mWarnings.updateSnapshot(mCurrentBatteryStateSnapshot);
-+        // ownandroid: beim allerersten Akku-Ereignis gibt es noch keinen Vorgaenger-Zustand
++        // ownandroid: on the very first battery event there is no previous state yet
 +        if (mLastBatteryStateSnapshot == null) {
 +            mLastBatteryStateSnapshot = mCurrentBatteryStateSnapshot;
 +        }
@@ -192,8 +192,8 @@ index 0a308846..2582d127 100644
              mDisplayToken = SurfaceControl.getInternalDisplayToken();
 -            final boolean brightnessSupport = SurfaceControl.getDisplayBrightnessSupport(
 -                    mDisplayToken);
-+            // ownandroid: Der HWC des XT890 meldet Helligkeitsunterstuetzung, setzt sie aber nie
-+            // um. Helligkeit deshalb immer ueber den Lights-HAL (sysfs psb-bl).
++            // ownandroid: the XT890 HWC reports brightness support but never applies it.
++            // Therefore always set brightness via the lights HAL (sysfs psb-bl).
 +            final boolean brightnessSupport = false;
              if (DEBUG) {
                  Slog.d(TAG, "Display brightness support: " + brightnessSupport);
@@ -209,15 +209,15 @@ index 0a308846..2582d127 100644
              }
          }
  
-+        // ownandroid: Helligkeit direkt in den Kernel schreiben (psb-bl, 0..100). Der Weg ueber
-+        // den Lights-HAL faellt beim XT890 still aus, wenn der HAL beim Start noch fehlt.
++        // ownandroid: write brightness directly to the kernel (psb-bl, 0..100). The path via
++        // the lights HAL silently fails on the XT890 if the HAL is not yet available at boot.
 +        private void ownWriteBacklight(int b) {
 +            int v = b <= 0 ? 0 : Math.max(1, b * 100 / 255);
 +            try (java.io.FileWriter w = new java.io.FileWriter(
 +                    "/sys/class/backlight/psb-bl/brightness")) {
 +                w.write(Integer.toString(v));
 +            } catch (java.io.IOException e) {
-+                Slog.w(TAG, "Backlight nicht schreibbar: " + e.getMessage());
++                Slog.w(TAG, "Cannot write backlight: " + e.getMessage());
 +            }
 +        }
 +
@@ -233,7 +233,7 @@ index a4939c1d..c2ac27a2 100644
      @Override
      public boolean systemIsDebuggable() {
 -        return Build.IS_DEBUGGABLE && Build.IS_ENG;
-+        return Build.IS_DEBUGGABLE; // ownandroid: WebView liegt wegen Platz in /data
++        return Build.IS_DEBUGGABLE; // ownandroid: WebView lives in /data because /system is too small
      }
  
      @Override
@@ -254,8 +254,8 @@ index 523f8021..280a6d20 100644
      if (enable) {
          android::base::Timer t;
          enableAutoSuspend();
-+        // ownandroid/XT890: Early-Suspend-Kernel - Bildschirm aus => "mem" (Kernel schlaeft,
-+        // sobald keine Wakelocks mehr gehalten werden).
++        // ownandroid/XT890: early-suspend kernel - screen off => "mem" (kernel sleeps
++        // as soon as no wakelocks are held).
 +        if (access("/sys/power/wait_for_fb_wake", F_OK) == 0) {
 +            int fd = TEMP_FAILURE_RETRY(open("/sys/power/state", O_WRONLY | O_CLOEXEC));
 +            if (fd >= 0) {
@@ -269,13 +269,13 @@ index 523f8021..280a6d20 100644
      } else {
          android::base::Timer t;
          disableAutoSuspend();
-+        // ownandroid/XT890: Kernel 3.0 mit Early Suspend - "mem" schaltet das Display ab,
-+        // erst "on" weckt es wieder (das hat Android <= 4.x selbst geschrieben).
++        // ownandroid/XT890: kernel 3.0 with early suspend - "mem" turns the display off,
++        // only "on" wakes it again (Android <= 4.x wrote this itself).
 +        {
 +            int fd = TEMP_FAILURE_RETRY(open("/sys/power/state", O_WRONLY | O_CLOEXEC));
 +            if (fd >= 0) {
 +                if (TEMP_FAILURE_RETRY(write(fd, "on", 2)) != 2) {
-+                    ALOGW("ownandroid: konnte 'on' nicht nach /sys/power/state schreiben");
++                    ALOGW("ownandroid: could not write 'on' to /sys/power/state");
 +                }
 +                close(fd);
 +            }

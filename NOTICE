@@ -1,0 +1,17 @@
+xt890-lineage17
+Copyright 2026 The ownandroid contributors
+
+This project is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The files in patches/ are modifications of files from the Android Open Source
+Project, LineageOS and HazouPH's Motorola smi trees. Each change is provided
+under the license of the file it modifies:
+  - most files: Apache License 2.0
+  - hardware/intel/common/libwsbm: MIT/X11-style license (see the header of
+    the modified file)
+New files added by patches/device_motorola_smi.patch are licensed under the
+Apache License 2.0.
+
+This repository does not contain any proprietary files (binary blobs,
+firmware, Google apps). They must be extracted from the stock firmware or
+from your own device.

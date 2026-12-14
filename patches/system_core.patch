@@ -7,7 +7,7 @@ index 8521b5f..3ecfcfa 100644
  
  #if defined(__ANDROID__)
 -    if (access(USB_FFS_ADB_EP0, F_OK) == 0) {
-+    // ownandroid/XT890: Kernel 3.0 hat kein FunctionFS, nur /dev/android_adb (f_adb)
++    // ownandroid/XT890: kernel 3.0 has no FunctionFS, only /dev/android_adb (f_adb)
 +    if (access(USB_FFS_ADB_EP0, F_OK) == 0 || access("/dev/android_adb", F_OK) == 0) {
          // Listen on USB.
          usb_init();
@@ -24,7 +24,7 @@ index 1abae87..5daf8e8 100644
 +void usb_init_android_adb();
 +
  void usb_init() {
-+    // ownandroid/XT890: alter Kernel ohne FunctionFS -> /dev/android_adb
++    // ownandroid/XT890: old kernel without FunctionFS -> /dev/android_adb
 +    if (usb_android_adb_available()) {
 +        usb_init_android_adb();
 +        return;
@@ -40,8 +40,8 @@ index fe80e7d..14bb7a9 100644
      h->notify.notify_one();
  }
  
-+// ownandroid/XT890: Android-Gadget ohne FunctionFS (Kernel 3.0). adbd spricht wie in
-+// Android 9 ueber /dev/android_adb (f_adb). Der Handle nutzt bulk_out als einzigen fd.
++// ownandroid/XT890: Android gadget without FunctionFS (kernel 3.0). Like in
++// Android 9, adbd talks via /dev/android_adb (f_adb). The handle uses bulk_out as its only fd.
 +static constexpr const char* kAndroidAdbPath = "/dev/android_adb";
 +
 +static int usb_android_adb_write(usb_handle* h, const void* data, int len) {
@@ -63,7 +63,7 @@ index fe80e7d..14bb7a9 100644
 +    char* buf = static_cast<char*>(data);
 +    int got = 0;
 +    while (got < len) {
-+        // f_adb (Kernel 3.0) lehnt Lesezugriffe > 4096 Byte mit EINVAL ab
++        // f_adb (kernel 3.0) rejects reads > 4096 bytes with EINVAL
 +        int n = adb_read(h->bulk_out, buf + got, std::min(len - got, 4096));
 +        if (n < 0) {
 +            D("android_adb read failed: %s", strerror(errno));
@@ -141,7 +141,7 @@ index 841865a..2bfcdd9 100644
      protocol_version = std::min(version, A_VERSION);
      max_payload = std::min(payload, MAX_PAYLOAD);
 +#if !ADB_HOST
-+    // ownandroid/XT890: f_adb (Kernel 3.0) verliert Daten bei Paketen > 4 KB
++    // ownandroid/XT890: f_adb (kernel 3.0) loses data on packets > 4 KB
 +    if (access("/dev/android_adb", F_OK) == 0) {
 +        max_payload = std::min(max_payload, MAX_PAYLOAD_V1);
 +    }
@@ -158,8 +158,8 @@ index cb55745..83166c2 100644
    }
  
 -  CHECK_EQ(0, stop_signal);
-+  // ownandroid/XT890: Kernel 3.0 stoppt den automatisch angehaengten Kindprozess mit SIGSTOP
-+  // statt PTRACE_EVENT_STOP; PTRACE_CONT mit Signal 0 verwirft dieses SIGSTOP.
++  // ownandroid/XT890: kernel 3.0 stops the auto-attached child process with SIGSTOP
++  // instead of PTRACE_EVENT_STOP; PTRACE_CONT with signal 0 discards this SIGSTOP.
 +  CHECK(stop_signal == 0 || stop_signal == SIGSTOP) << "stop_signal=" << stop_signal;
  
    if (resume_child) {
